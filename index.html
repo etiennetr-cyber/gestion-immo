@@ -43,6 +43,8 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 .ret{font-size:12px;cursor:pointer;color:var(--bleu);font-weight:700;border:none;background:none;padding:4px 0}
 .doc{background:#fff;border:1px dashed #94a3b8;border-radius:12px;padding:14px;font-size:13px;line-height:1.6;white-space:pre-wrap}
 .ph{border-radius:8px;width:100%;height:88px;object-fit:cover}
+.mback{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:30;display:flex;align-items:center;justify-content:center;padding:16px}
+.mwin{background:#fff;border-radius:16px;max-width:430px;width:100%;max-height:86vh;overflow:auto;padding:18px;box-shadow:0 20px 50px rgba(15,23,42,.4)}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 18px;border-radius:999px;font-size:13px;display:none;z-index:20}
 @media print{header,.ret,.btn{display:none!important}body{background:#fff}}
 </style>
@@ -170,29 +172,71 @@ function balance(id,an){const r=DB.recettes.filter(x=>x.bien===id&&x.annee===an)
  const d=DB.depenses.filter(x=>x.bien===id&&x.annee===an).reduce((s,x)=>s+x.montant,0);return{r,d,n:r-d};}
 function voirBien(id){bienId=id;view="bien";render();}
 function syndicCard(b){
- if(!b.syndic)return `<div class="card"><b>🏢 Syndic</b><div style="font-size:12px;color:var(--gris)">Aucun syndic enregistré</div><button class="btn" onclick="editSyndic('${b.id}')">＋ Ajouter le syndic</button></div>`;
+ if(!b.syndic)return `<div class="card"><b>🏢 Syndic</b><div style="font-size:12px;color:var(--gris)">Aucun syndic enregistré</div><button class="btn" onclick="syndicModal('${b.id}')">＋ Ajouter le syndic</button></div>`;
  const s=b.syndic;
  return `<div class="card" style="background:#f0fdf4"><b>🏢 ${s.nom}</b> — syndic
   ${s.contact?`<div class="kv"><span>Contact</span><span style="font-weight:400">${s.contact}</span></div>`:""}
   ${s.adresse?`<div class="kv"><span>Adresse</span><span style="font-weight:400;font-size:11px">${s.adresse}</span></div>`:""}
   ${s.tel?`<a class="btn g" href="tel:${s.tel.replace(/\s/g,"")}">📞 ${s.tel}</a>`:""}
   ${s.mail?`<a class="btn" href="mailto:${s.mail}">✉️ Mailer le syndic</a>`:""}
-  <button class="btn gr" onclick="editSyndic('${b.id}')">✎ Modifier</button></div>`;}
-function editSyndic(id){
+  <button class="btn gr" onclick="syndicModal('${b.id}')">✎ Modifier</button></div>`;}
+function openModal(h){closeModal();const d=document.createElement("div");d.className="mback";d.id="mback";d.onclick=function(e){if(e.target===d)closeModal();};d.innerHTML='<div class="mwin">'+h+'</div>';document.body.appendChild(d);}
+function closeModal(){const d=document.getElementById("mback");if(d)d.remove();}
+function esc(s){return String(s||"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");}
+function fld(l,v,id){return '<label>'+l+'</label><input id="'+id+'" value="'+esc(v)+'">';}
+function syndicModal(id){
  const b=DB.biens.find(x=>x.id===id),s=b.syndic||{};
- const nom=prompt("Nom du syndic ?",s.nom||"");if(nom===null)return;
- const contact=prompt("Personne de contact ?",s.contact||"")||"";
- const tel=prompt("Téléphone ?",s.tel||"")||"";
- const mail=prompt("Email ?",s.mail||"")||"";
- const adresse=prompt("Adresse ?",s.adresse||"")||"";
- b.syndic=nom?{nom,contact,tel,mail,adresse}:null;
- save();render();}
-let mvF={type:"tous",an:"toutes",rub:"toutes"};
+ let h='<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">🏢 Syndic</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>';
+ if(s.nom){h+='<div class="kv"><span>Nom</span><span style="font-weight:400">'+esc(s.nom)+'</span></div><div class="kv"><span>Contact</span><span style="font-weight:400">'+esc(s.contact)+'</span></div>'+(s.adresse?'<div class="kv"><span>Adresse</span><span style="font-weight:400;font-size:11px">'+esc(s.adresse)+'</span></div>':"");
+  if(s.tel)h+='<a class="btn g" href="tel:'+String(s.tel).replace(/\s/g,"")+'">📞 '+esc(s.tel)+'</a>';
+  if(s.mail)h+='<a class="btn" href="mailto:'+s.mail+'">✉️ Mailer</a>';}
+ else{h+='<div style="font-size:13px;color:var(--gris);margin:8px 0">Aucun syndic enregistré pour ce logement.</div>';}
+ h+='<h3>'+(s.nom?"Modifier":"Ajouter")+'</h3>'+fld("Nom du syndic",s.nom,"sf_nom")+fld("Personne de contact",s.contact,"sf_ct")+fld("Téléphone",s.tel,"sf_tel")+fld("Email",s.mail,"sf_mail")+fld("Adresse",s.adresse,"sf_ad")+'<button class="btn g grand" onclick="syndicSave(\''+id+'\')">💾 Enregistrer</button>';
+ openModal(h);}
+function syndicSave(id){
+ const v=k=>{const e=document.getElementById(k);return e?e.value.trim():"";};
+ const b=DB.biens.find(x=>x.id===id);
+ const nom=v("sf_nom");
+ b.syndic=nom?{nom:nom,contact:v("sf_ct"),tel:v("sf_tel"),mail:v("sf_mail"),adresse:v("sf_ad")}:null;
+ save();closeModal();render();toast("Syndic enregistré ✓");}
+function locModal(bid){
+ const b=DB.biens.find(x=>x.id===bid);
+ const ls=DB.locataires.filter(l=>l.bienId===bid);
+ const cur=ls.find(l=>l.nom===b.loc)||ls.find(l=>String(l.statut||"").includes("en place"))||null;
+ let h='<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">👤 Locataire</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>';
+ h+=cur?locShow(cur):'<div style="font-size:13px;color:var(--gris);margin:8px 0">Aucune fiche locataire enregistrée pour ce logement.</div>';
+ if(ls.filter(l=>l!==cur).length)h+='<h3>Historique du logement</h3>'+ls.filter(l=>l!==cur).map(l=>'<div class="kv"><span>'+esc(l.nom)+'</span><span style="font-weight:400;font-size:11px">'+esc(l.statut||"")+'</span></div>').join("");
+ h+='<button class="btn g grand" onclick="locForm(\''+bid+'\',\''+(cur?cur.id:"new")+'\')">✎ '+(cur?"Modifier la fiche":"Créer la fiche")+'</button><button class="btn grand" onclick="locForm(\''+bid+'\',\'new\')">＋ Autre locataire</button>';
+ openModal(h);}
+function locShow(l){
+ const rows=[["Nom",l.nom],["Téléphone",l.tel],["Email",l.mail],["Naissance",l.naissance],["Entrée",l.entree],["Sortie",l.sortie],["Garant",l.garant],["Statut",l.statut]];
+ let h=rows.filter(r=>r[1]).map(r=>'<div class="kv"><span>'+r[0]+'</span><span style="font-weight:400;font-size:12px">'+esc(r[1])+'</span></div>').join("");
+ if(l.notes)h+='<div style="font-size:12px;color:var(--gris);margin:6px 0">'+esc(l.notes)+'</div>';
+ if(l.tel)h+='<a class="btn g" href="tel:'+String(l.tel).replace(/\s/g,"")+'">📞 Appeler</a>';
+ if(l.mail)h+='<a class="btn" href="mailto:'+l.mail+'">✉️ Mailer</a>';
+ return h;}
+function locForm(bid,lid){
+ const l=lid==="new"?null:DB.locataires.find(x=>x.id===lid);
+ openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>'+(l?"✎ Modifier":"＋ Nouveau")+' locataire</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
+ +fld("Nom (NOM Prénom)",l&&l.nom,"lf_nom")+fld("Téléphone",l&&l.tel,"lf_tel")+fld("Email",l&&l.mail,"lf_mail")+fld("Date de naissance",l&&l.naissance,"lf_nai")+fld("Entrée (AAAA-MM-JJ)",l&&l.entree,"lf_in")+fld("Sortie (AAAA-MM-JJ)",l&&l.sortie,"lf_out")+fld("Garant / caution",l&&l.garant,"lf_gar")+fld("Statut",l&&l.statut,"lf_st")
+ +'<label>Notes</label><textarea id="lf_no" rows="3">'+esc(l&&l.notes)+'</textarea>'
+ +'<button class="btn g grand" onclick="locSave(\''+bid+'\',\''+lid+'\')">💾 Enregistrer</button>');}
+function locSave(bid,lid){
+ const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};
+ if(!v("lf_nom")){toast("Nom obligatoire");return;}
+ const vals={nom:v("lf_nom"),tel:v("lf_tel"),mail:v("lf_mail"),naissance:v("lf_nai"),entree:v("lf_in"),sortie:v("lf_out"),garant:v("lf_gar"),statut:v("lf_st")||"en place",notes:v("lf_no")};
+ if(lid==="new"){DB.locataires.push(Object.assign({id:"l"+Date.now(),bienId:bid},vals));}
+ else{Object.assign(DB.locataires.find(x=>x.id===lid),vals);}
+ const b=DB.biens.find(x=>x.id===bid);
+ const cur=DB.locataires.filter(x=>x.bienId===bid).find(x=>String(x.statut||"").includes("en place"));
+ if(cur)b.loc=cur.nom;
+ save();locModal(bid);render();toast("Locataire enregistré ✓");}
+let mvF={type:"tous",an:"toutes",rub:"toutes",min:"",cum:false};
 function mvHtml(bid){
  const deps=DB.depenses.filter(d=>d.bien===bid),recs=DB.recettes.filter(r=>r.bien===bid);
  const mv=[...deps.map(d=>({date:d.date,lib:(d.fournisseur||d.desc||"").slice(0,34),rub:d.rubrique||"",m:-d.montant})),...recs.map(r=>({date:r.date,lib:(r.loc||r.desc||"Loyer").slice(0,34),rub:"",m:r.montant}))];
  const annees=[...new Set(mv.map(x=>(x.date||"").slice(0,4)))].filter(Boolean).sort().reverse();
- const filt=mv.filter(x=>(mvF.type==="tous"||(mvF.type==="dep"?x.m<0:x.m>0))&&(mvF.an==="toutes"||(x.date||"").slice(0,4)===mvF.an)&&(mvF.rub==="toutes"||x.rub===mvF.rub));
+ const filt=mv.filter(x=>(mvF.type==="tous"||(mvF.type==="dep"?x.m<0:x.m>0))&&(mvF.an==="toutes"||(x.date||"").slice(0,4)===mvF.an)&&(mvF.rub==="toutes"||x.rub===mvF.rub)&&(!parseFloat(mvF.min)||Math.abs(x.m)>=parseFloat(mvF.min)));
  filt.sort((a,c)=>(c.date||"").localeCompare(a.date||""));
  const tot=filt.reduce((s,x)=>s+x.m,0);
  const opt=(v,l,cur)=>'<option value="'+v+'"'+(v===cur?' selected':'')+'>'+l+'</option>';
@@ -200,10 +244,30 @@ function mvHtml(bid){
  <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">
  <select style="width:auto;margin:0" onchange="mvF.type=this.value;render()">${opt("tous","Tous",mvF.type)}${opt("dep","Dépenses",mvF.type)}${opt("rec","Recettes",mvF.type)}</select>
  <select style="width:auto;margin:0" onchange="mvF.an=this.value;render()">${opt("toutes","Toutes années",mvF.an)}${annees.map(a=>opt(a,a,mvF.an)).join("")}</select>
- <select style="width:auto;margin:0" onchange="mvF.rub=this.value;render()">${opt("toutes","Toutes rubriques",mvF.rub)}${RUBRIQUES.map(q=>opt(q,q,mvF.rub)).join("")}</select></div>
+ <select style="width:auto;margin:0" onchange="mvF.rub=this.value;render()">${opt("toutes","Toutes rubriques",mvF.rub)}${[...new Set(deps.map(d=>d.rubrique).filter(Boolean))].sort().map(q=>opt(q,q,mvF.rub)).join("")}</select>
+ <input style="width:auto;margin:0;max-width:80px" type="number" placeholder="≥ €" value="${mvF.min}" onchange="mvF.min=this.value;render()" />
+ <button class="btn" style="margin:0" onclick="mvCSV(\'${bid}\')">📤 CSV</button>
+ <button class="btn gr" style="margin:0" onclick="mvF.cum=!mvF.cum;render()">📊 Cumuls</button></div>
  <div class="kv"><span>${filt.length} opération(s) — solde filtré</span><span class="${tot>=0?'pos':'neg'}">${tot>=0?"+":""}${eur(tot)}</span></div>
  ${filt.length?filt.slice(0,100).map(x=>`<div class="kv"><span>${fmtD(x.date)} ${x.lib}${x.rub&&mvF.rub==="toutes"?' <span class="pill b" style="font-size:9px">'+x.rub.slice(0,22)+'</span>':""}</span><span class="${x.m<0?'neg':'pos'}">${x.m<0?"−":"+"}${eur(Math.abs(x.m))}</span></div>`).join(""):"<div class='kv'><span>Aucune opération</span><span></span></div>"}
- ${filt.length>100?`<div class="kv"><span>… ${filt.length-100} de plus (affinez les filtres)</span><span></span></div>`:""}</div>`;}
+ ${mvF.cum?mvCum(filt):""}${filt.length>100?`<div class="kv"><span>… ${filt.length-100} de plus (affinez les filtres)</span><span></span></div>`:""}</div>`;}
+function mvCum(filt){
+ const par={};filt.filter(x=>x.m<0).forEach(x=>{const k=x.rub||"(sans rubrique)";par[k]=(par[k]||0)-x.m;});
+ const rec=filt.filter(x=>x.m>0).reduce((s,x)=>s+x.m,0);
+ let h='<div class="card" style="background:#f8fafc"><b>📊 Récapitulatif du filtre</b>';
+ Object.keys(par).sort((a,c)=>par[c]-par[a]).forEach(k=>{h+='<div class="kv"><span>'+k+'</span><span class="neg">−'+eur(par[k])+'</span></div>';});
+ if(!Object.keys(par).length)h+='<div class="kv"><span>Aucune dépense dans le filtre</span><span></span></div>';
+ const tot=Object.values(par).reduce((s,v)=>s+v,0);
+ h+='<div class="kv"><span><b>Total dépenses</b></span><span class="neg"><b>−'+eur(tot)+'</b></span></div>';
+ h+='<div class="kv"><span><b>Total recettes</b></span><span class="pos"><b>+'+eur(rec)+'</b></span></div></div>';
+ return h;}
+function mvCSV(bid){
+ const deps=DB.depenses.filter(d=>d.bien===bid),recs=DB.recettes.filter(r=>r.bien===bid);
+ const mv=[...deps.map(d=>({date:d.date,lib:(d.fournisseur||d.desc||""),rub:d.rubrique||"",m:-d.montant})),...recs.map(r=>({date:r.date,lib:(r.loc||r.desc||"Loyer"),rub:"",m:r.montant}))];
+ const filt=mv.filter(x=>(mvF.type==="tous"||(mvF.type==="dep"?x.m<0:x.m>0))&&(mvF.an==="toutes"||(x.date||"").slice(0,4)===mvF.an)&&(mvF.rub==="toutes"||x.rub===mvF.rub)&&(!parseFloat(mvF.min)||Math.abs(x.m)>=parseFloat(mvF.min)));
+ filt.sort((a,c)=>(c.date||"").localeCompare(a.date||""));
+ const csv="Date;Type;Libelle;Rubrique;Montant\n"+filt.map(x=>[x.date,x.m<0?"Depense":"Recette",String(x.lib||"").replace(/[;\n]/g," "),String(x.rub||"").replace(/[;\n]/g," "),(x.m<0?"-":"")+Math.abs(x.m).toFixed(2)].join(";")).join("\n");
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv"}));a.download="mouvements.csv";a.click();toast("CSV exporté ✓");}
 function ficheBien(){
  const b=DB.biens.find(x=>x.id===bienId),an=new Date().getFullYear(),bal=balance(bienId,an);
  const deps=DB.depenses.filter(d=>d.bien===bienId).slice(-8).reverse();
@@ -226,9 +290,9 @@ function ficheBien(){
  ${notes.map(n=>`<div class="card" style="background:#fffbeb"><b>📝 Note</b><div style="font-size:12px">${n.txt}</div></div>`).join("")}
  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px">
  ${syndicCard(b)}
- ${b.loc?`<div class="card" style="background:#eff6ff"><b>${b.loc}</b> — locataire<div style="font-size:12px;color:var(--gris)">Bail ${b.bail||"—"} · ${b.meuble?"meublé":"vide"}</div>
-  <a class="btn g" href="tel:${(loc&&loc.tel||"").replace(/\s/g,"")}">📞 Appeler</a>
-  <a class="btn" href="mailto:${loc&&loc.mail||""}">✉️ Mailer</a></div>`:`<div class="card"><b>👤 Locataire</b><div style="font-size:12px;color:var(--gris)">Aucun locataire (${b.statut})</div></div>`}
+ ${b.loc?`<div class="card" style="background:#eff6ff;cursor:pointer" onclick="locModal('${bienId}')"><b>${b.loc}</b> — locataire<div style="font-size:12px;color:var(--gris)">Bail ${b.bail||"—"} · ${b.meuble?"meublé":"vide"} · cliquer pour la fiche</div>
+  <a class="btn g" onclick="event.stopPropagation()" href="tel:${(loc&&loc.tel||"").replace(/\s/g,"")}">📞 Appeler</a>
+  <a class="btn" onclick="event.stopPropagation()" href="mailto:${loc&&loc.mail||""}">✉️ Mailer</a></div>`:`<div class="card" style="cursor:pointer" onclick="locModal('${bienId}')"><b>👤 Locataire</b><div style="font-size:12px;color:var(--gris)">Aucun locataire (${b.statut}) — cliquer pour gérer</div></div>`}
  </div>
  <div class="card"><b>Actions</b><br/>
   <button class="btn o" onclick="vueDep('${bienId}')">➖ Dépense ici</button>
