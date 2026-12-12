@@ -4,12 +4,24 @@
   "name_prefix": "immo",
   "editor": "etiennetr-cyber",
   "developer": { "name": "etiennetr-cyber", "url": "https://github.com/etiennetr-cyber" },
-  "version": "0.3.0",
+  "version": "0.4.0",
   "license": "MIT",
   "category": "housing",
   "langs": ["fr"],
   "platforms": ["ios", "android"],
   "short_description": "Gestion locative : logements, loyers, dépenses fiscales, EDL avec photos et signature.",
   "long_description": "PWA de gestion locative : une pastille par logement, échéancier croisé, dépenses aiguillées vers les rubriques fiscales, quittances automatiques, EDL avec photos et signature tactile, back office PC. Données stockées dans le Cozy de l'utilisateur.",
-  "routes": { "/": { "index": "index.html", "public": false } }
+  "routes": { "/": { "index": "index.html", "public": false } },
+  "permissions": {
+    "base": {
+      "description": "Base de l'application : logements, locataires, loyers, dépenses, travaux, utilisateurs",
+      "type": "io.github.etiennetr-cyber.immo.base",
+      "verbs": ["ALL"]
+    },
+    "edl": {
+      "description": "Etats des lieux avec photos et signatures horodatees",
+      "type": "io.github.etiennetr-cyber.immo.edl",
+      "verbs": ["ALL"]
+    }
+  }
 }

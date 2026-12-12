@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Gestion Immo</title>
+{{.IconPath}}
 <style>
 :root{--bleu:#2563eb;--vert:#16a34a;--rouge:#dc2626;--orange:#ea580c;--gris:#64748b;--fond:#f1f5f9;--carte:#fff;--bord:#e2e8f0;--encre:#1e293b}
 *{box-sizing:border-box;margin:0;font-family:system-ui,sans-serif;color:var(--encre)}
@@ -46,25 +47,59 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="app"></div>
 <div id="toast"></div>
 <script>
+/* ---- Couche Cozy (double mode) ---- */
+const VERSION="0.4";
+const TOKEN="{{.Token}}";
+const COZY=!TOKEN.startsWith("{{");
+const DT_BASE="io.github.etiennetr-cyber.immo.base";
+const DT_EDL="io.github.etiennetr-cyber.immo.edl";
+let baseDoc=null,edlFull=null,syncTimer=null;
+async function api(type,m,id,body){
+ const o={method:m,headers:{"Content-Type":"application/json","Authorization":"Bearer "+TOKEN}};
+ if(body)o.body=JSON.stringify(body);
+ const r=await fetch("data/"+type+"/"+(id||""),o);
+ if(!r.ok){const e=new Error("HTTP "+r.status);e.status=r.status;throw e;}
+ return r.json().catch(()=>null);}
+function planSync(){if(syncTimer)clearTimeout(syncTimer);syncTimer=setTimeout(syncBase,700);}
+async function syncBase(){
+ try{
+  const payload=Object.assign({},DB,{_type:DT_BASE});
+  if(baseDoc){payload._id=baseDoc._id;payload._rev=baseDoc._rev;
+   const d=await api(DT_BASE,"PUT",payload._id,payload);
+   payload._rev=(d&&d.rev)||payload._rev;baseDoc=payload;}
+  else{const d=await api(DT_BASE,"POST",null,payload);
+   payload._id=(d&&d.id)||null;payload._rev=(d&&d.rev)||null;baseDoc=payload;}
+ }catch(e){toast("⚠ Synchro Cozy en attente");}}
+
 const CLE="immo_gestion_locative";
 const RUBRIQUES=["Assurance","Entretien / réparations","Travaux d'amélioration","Frais de gestion","Intérêts d'emprunt","Taxe foncière / TEOM","Provisions / appels de fonds syndic","Charges non récupérées","Non déductible / usage perso","Divers"];
 const MAGASINS=[["Mr Bricolage","MB"],["Leroy Merlin","LM"],["IKEA","IK"],["Castorama","CA"],["Brico Dépôt","BD"]];
 const PIECES=["Cuisine","Salon","Chambre","Salle de bain","WC","Entrée / Extérieur"];
-const MIG={depenses:[],recettes:[],locataires:[],locations:[]};
 function seed(){
  const b=[["d1","Logement 1","—","À définir","",null,null,null,null,null]];
- return{version:"0.3-public",users:[{nom:"Utilisateur 1",pin:"1234",appareil:"—"},{nom:"Utilisateur 2",pin:"0000",appareil:"—"}],proprio:"le bailleur",
+ return{version:VERSION,users:[{nom:"Utilisateur 1",pin:"1234",appareil:"—"},{nom:"Utilisateur 2",pin:"0000",appareil:"—"}],proprio:"le bailleur",
  biens:b.map(x=>({id:x[0],nom:x[1],adresse:x[2],statut:x[3],meuble:x[4]==="meublé",loyer:x[5],charges:x[6],loc:x[7],bail:x[8],revisionIRL:x[9],gerance:""})),
- depenses:MIG.depenses.map(a=>({bien:a[0],date:a[1],montant:a[2],fournisseur:a[3],rubrique:a[4],desc:a[5],annee:a[6]})),
- recettes:MIG.recettes.map(a=>({bien:a[0],date:a[1],montant:a[2],loc:a[3],annee:a[4]})),
- locataires:MIG.locataires,locations:MIG.locations,
- travaux:[],
- edls:[],quittances:[],
- gerances:[],
- notes:[]};}
-let DB=JSON.parse(localStorage.getItem(CLE)||"null")||seed();
-if(DB.version!=="0.3-public"){DB=seed();}
-function save(){try{localStorage.setItem(CLE,JSON.stringify(DB));toast("Enregistré ✓");}catch(e){toast("Stockage plein : exportez (Réglages)");}}
+ depenses:[],recettes:[],locataires:[],locations:[],
+ travaux:[],edls:[],quittances:[],gerances:[],notes:[]};}
+let DB=seed();
+(async function init(){
+ if(COZY){
+  try{const r=await api(DT_BASE,"POST","_all_docs?include_docs=true",{});
+   const row=(r&&r.rows||[]).find(x=>x.doc);
+   if(row){baseDoc=row.doc;DB=baseDoc;}}catch(e){}
+  if(!baseDoc){DB=seed();await syncBase();toast("Base créée sur Cozy ✓");}
+  else if(DB.version!==VERSION){DB.version=VERSION;planSync();toast("Base mise à jour ✓");}
+  else{toast("Connecté à Cozy ✓");}
+ }else{
+  DB=JSON.parse(localStorage.getItem(CLE)||"null")||seed();
+  if(DB.version!==VERSION){DB=seed();}
+ }
+ render();
+})();
+function save(){
+ try{localStorage.setItem(CLE,JSON.stringify(DB));}catch(e){}
+ toast("Enregistré ✓");
+ if(COZY)planSync();}
 let user=null,view="accueil",bienId=null,pin="";
 const $=h=>document.getElementById("app");
 const eur=n=>n.toLocaleString("fr-FR",{style:"currency",currency:"EUR"});
@@ -93,7 +128,7 @@ function accueil(){
   <button class="pastille" style="background:var(--vert)" onclick="vueRec()"><span class="ico">➕</span>Recette</button>
   <button class="pastille" style="background:var(--orange)" onclick="vueTrv()"><span class="ico">🔧</span>Travaux</button>
   <button class="pastille" style="background:#334155" onclick="vueAdmin()"><span class="ico">⚙️</span>Réglages</button></div>
-  <div class="card" style="margin-top:12px;font-size:11px;color:var(--gris)">Base : ${DB.recettes.length} loyers · ${DB.depenses.length} dépenses · ${DB.locations.length} baux. Pour démarrer : Réglages → Import JSON (base personnelle), ou créez vos logements depuis les fiches. Base alimentable en permanence.</div>`;
+  <div class="card" style="margin-top:12px;font-size:11px;color:var(--gris)">Base : ${DB.recettes.length} loyers · ${DB.depenses.length} dépenses · ${DB.locations.length} baux · ${COZY?"☁️ synchronisée Cozy":"💾 locale (navigateur)"} · ${DB.edls.length} EDL. Base alimentable en permanence.</div>`;
  return eq+`<h3>Mes logements</h3><div class="grid">${pb}</div>`+lots;}
 
 function balance(id,an){const r=DB.recettes.filter(x=>x.bien===id&&x.annee===an).reduce((s,x)=>s+x.montant,0);
@@ -190,11 +225,14 @@ function trvHtml(){return `<button class="ret" onclick="go('accueil')">← Accue
   return `<div class="kv"><span>${t.etat==="planifie"?"🔧":"✅"} ${t.titre} · ${b?b.nom:"—"}</span>
   <span>${t.etat==="planifie"? `<button class="btn" style="padding:4px 8px" onclick="DB.travaux[${i}].etat='realise';save();render()">Facture reçue → réalisé</button>`:`<span class="pill ok">Réalisé</span>`}</span></div>`}).join("")}</div>`:""}`;}
 
+/* ---- EDL (photos + signature), documents séparés en mode Cozy ---- */
 let edl=null;
 function vueEDL(bid,type){
  const b=DB.biens.find(x=>x.id===bid);
  const entrant=DB.edls.filter(e=>e.bien===bid&&e.type==="entrant").slice(-1)[0];
- edl={bien:bid,type,loc:b.loc,date:new Date().toISOString().slice(0,10),pieces:PIECES.map(p=>({nom:p,photos:[],obs:"",refObs:entrant?entrant.pieces.find(q=>q.nom===p)||null:null})),sig:null};
+ edl={bien:bid,type,loc:b.loc,date:new Date().toISOString().slice(0,10),pieces:PIECES.map(p=>({nom:p,photos:[],obs:"",refObs:null})),sig:null};
+ if(entrant){(async()=>{try{const full=entrant.id?await api(DT_EDL,"GET",entrant.id):entrant;
+  edl.pieces.forEach(p=>{const q=(full.pieces||[]).find(x=>x.nom===p.nom);if(q)p.refObs=q;});render();}catch(e){}})();}
  view="edl";render();}
 function addPhoto(pi,input){
  const f=input.files[0];if(!f)return;
@@ -234,9 +272,14 @@ function initSig(){const c=document.getElementById("sc"),x=c.getContext("2d");x.
 function valideEDL(){
  if(!edl.sig&&!confirm("Enregistrer sans signature du locataire ?"))return;
  edl.horodatage=new Date().toISOString();edl.pieces=edl.pieces.filter(p=>p.photos.length||p.obs);
- DB.edls.push(edl);save();view="edldoc";render();}
+ if(COZY){
+  (async()=>{try{const d=await api(DT_EDL,"POST",null,Object.assign({},edl,{_type:DT_EDL}));
+   DB.edls.push({id:(d&&d.id)||null,type:edl.type,bien:edl.bien,date:edl.date,loc:edl.loc,horodatage:edl.horodatage});
+   planSync();}catch(e){toast("⚠ EDL non synchronisé");}})();
+ }else{DB.edls.push(edl);save();}
+ view="edldoc";render();}
 function edlDocHtml(){
- const e=DB.edls[DB.edls.length-1],b=DB.biens.find(x=>x.id===e.bien);
+ const e=edl,b=DB.biens.find(x=>x.id===e.bien);
  return `<button class="ret" onclick="go('bien')">← ${b.nom}</button>
  <div class="card"><b>Document EDL ${e.type==="entrant"?"entrant":"sortant"} — ${b.nom}</b>
  <div class="doc">ÉTAT DES LIEUX ${e.type.toUpperCase()}
@@ -257,11 +300,14 @@ function edlListeHtml(){
  ${l.map(e=>`<div class="kv"><span>${e.type==="entrant"?"🟢":"🔵"} EDL ${e.type} · ${fmtD(e.date)}</span>
  <span><button class="btn" style="padding:4px 8px" onclick="voirEDL(${DB.edls.indexOf(e)})">Voir</button></span></div>`).join("")||"<div class='kv'><span>Aucun</span><span></span></div>"}</div>`;}
 let edlVoir=0;
-function voirEDL(i){edlVoir=i;view="edlvoir";render();}
-function edlVoirHtml(){const e=DB.edls[edlVoir],b=DB.biens.find(x=>x.id===e.bien);
+async function voirEDL(i){edlVoir=i;view="edlvoir";edlFull=DB.edls[i];
+ if(COZY&&DB.edls[i]&&DB.edls[i].id){try{edlFull=await api(DT_EDL,"GET",DB.edls[i].id);}catch(e){}}
+ render();}
+function edlVoirHtml(){const e=edlFull||DB.edls[edlVoir];if(!e)return "<div class='card'>EDL introuvable</div>";
+ const b=DB.biens.find(x=>x.id===e.bien)||{nom:"—"};
  let h=`<button class="ret" onclick="view='edlliste';render()">← Liste</button>
  <div class="card"><b>EDL ${e.type} — ${b.nom} (${fmtD(e.date)})</b>`;
- e.pieces.forEach(p=>{h+=`<div class="kv"><span>${p.nom}</span><span style="font-weight:400">${p.obs||"—"}</span></div>
+ (e.pieces||[]).forEach(p=>{h+=`<div class="kv"><span>${p.nom}</span><span style="font-weight:400">${p.obs||"—"}</span></div>
  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:4px 0">${p.photos.map(ph=>`<img class="ph" src="${ph}">`).join("")}</div>`});
  if(e.sig)h+=`<div class="card"><b>Signature locataire</b><img src="${e.sig}" style="height:80px;background:#fff"></div>`;
  return h+"</div>";}
@@ -283,14 +329,14 @@ function adminHtml(){
  <div class="card"><b>👤 Utilisateurs & PIN</b>
   ${DB.users.map((u,i)=>`<div class="kv"><span>${u.nom} (${u.appareil})</span><span><input style="width:80px;margin:0" value="${u.pin}" onchange="DB.users[${i}].pin=this.value;save()"></span></div>`).join("")}
   <button class="btn" onclick="const n=prompt('Nom ?');if(n){DB.users.push({nom:n,pin:'1111',appareil:'—'});save();render()}">+ Utilisateur</button></div>
- <div class="card"><b>💾 Données</b>
+ <div class="card"><b>💾 Données — ${COZY?"☁️ Cozy synchronisé":"💾 local (navigateur)"}</b>
   <button class="btn" onclick="exporter()">📤 Export JSON</button>
   <label class="btn gr" style="cursor:pointer">📥 Import JSON<input type="file" accept=".json" style="display:none" onchange="importer(this)"></label>
-  <button class="btn r" onclick="if(confirm('Tout effacer et repartir de la base initiale ?')){DB=seed();save();render()}">↺ Réinitialiser</button>
-  <div style="font-size:11px;color:var(--gris);margin-top:8px">${DB.recettes.length} loyers · ${DB.depenses.length} dépenses. Base alimentable en permanence.</div></div>
- <div class="card"><b>🚧 Prochaines briques</b><div style="font-size:12px;line-height:1.8">Connexion Cozy (synchro) · Génération PDF/DOCX · Imports PDF/Word · Agenda Google/Apple · IRL INSEE · Module syndics · Module gérances/agences</div></div></div></div>`;}
+  ${COZY?"":`<button class="btn r" onclick="if(confirm('Tout effacer et repartir de la base initiale ?')){DB=seed();save();render()}">↺ Réinitialiser</button>`}
+  <div style="font-size:11px;color:var(--gris);margin-top:8px">${DB.recettes.length} loyers · ${DB.depenses.length} dépenses · ${DB.edls.length} EDL. Base alimentable en permanence.</div></div>
+ <div class="card"><b>🚧 Prochaines briques</b><div style="font-size:12px;line-height:1.8">Publication registre Cozy · Génération PDF/DOCX · Imports PDF/Word · Agenda Google/Apple · IRL INSEE · Module syndics · Archivage Twake Drive</div></div></div></div>`;}
 function exporter(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(DB,null,1)],{type:"application/json"}));a.download="base-gestion-immo.json";a.click();}
-function importer(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=e=>{try{DB=JSON.parse(e.target.result);save();render();}catch(x){toast("Fichier invalide")}};r.readAsText(f);}
+function importer(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=e=>{try{DB=JSON.parse(e.target.result);if(!DB.edls)DB.edls=[];save();render();}catch(x){toast("Fichier invalide")}};r.readAsText(f);}
 
 function pinScreen(){
  return `<div class="pin"><b style="font-size:20px">🔐 Gestion Immo</b><div style="font-size:12px;color:var(--gris)">Entrez votre code à 4 chiffres</div>
@@ -317,7 +363,6 @@ function render(){
  else if(view==="admin")h+=adminHtml();
  h+=`</main>`;$().innerHTML=h;
  if(view==="edl"&&document.getElementById("sc"))initSig();}
-render();
 </script>
 </body>
 </html>
