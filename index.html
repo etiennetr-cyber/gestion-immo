@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.5.2";
+const VERSION="0.5.9";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -274,7 +274,7 @@ function ficheBien(){
  const recs=DB.recettes.filter(r=>r.bien===bienId).slice(-6).reverse();
  const loc=DB.locataires.find(l=>(l.nom||"").toLowerCase().includes((b.loc||"xx").split(" ")[0].toLowerCase()));
  const notes=DB.notes.filter(n=>n.bien===bienId);
- return `<button class="ret" onclick="go('accueil')">← Accueil</button>
+ return `<button class="ret" onclick="go('accueil')">←</button>
  <div class="card"><b>${b.nom}</b> <span class="pill ${b.statut==="Loué"?"ok":b.statut==="Travaux"?"w":"b"}">${b.statut}</span>
   <div class="kv"><span>Adresse</span><span>${b.adresse||"—"}</span></div>
   ${b.loyer?`<div class="kv"><span>Loyer + charges</span><span>${eur(b.loyer+(b.charges||0))} CC</span></div>`:""}
@@ -312,7 +312,7 @@ function saveDep(){
  DB.depenses.push({bien:formDep.bien,montant:m,date:formDep.date,fournisseur:formDep.fournisseur||"",rubrique:document.getElementById("rub").value,desc:"",annee:+formDep.date.slice(0,4)});
  save();view=formDep.bien?"bien":"accueil";render();}
 function formDepHtml(){
- return `<button class="ret" onclick="go('accueil')">← Accueil</button>
+ return `<button class="ret" onclick="go('accueil')">←</button>
  <div class="card"><b>Nouvelle dépense</b>
   <h3>Magasin habituel</h3><div class="grid">
   ${MAGASINS.map(m=>`<button class="pastille" style="background:${m[1]}" onclick='vueDepMag(${JSON.stringify(m)})'><span class="ico">🛒</span>${m[0]}${formDep.fournisseur===m[0]?" ✓":""}</button>`).join("")}</div>
@@ -336,14 +336,14 @@ function saveRec(){
  DB.recettes.push({bien:b.id,montant:cc,date:d,annee:+d.slice(0,4),loc:b.loc});
  DB.quittances.push({num:DB.quittances.length+1,bien:b.id,loc:b.loc,mois,montant:cc,date:d});
  save();view="quit";render();}
-function formRecHtml(){return `<button class="ret" onclick="go('accueil')">← Accueil</button>
+function formRecHtml(){return `<button class="ret" onclick="go('accueil')">←</button>
  <div class="card"><b>Recette — paiement de loyer</b>
  <label>Logement loué</label><select id="rb2">${DB.biens.filter(b=>b.loyer).map(b=>`<option value="${b.id}" ${formDep.bien===b.id?"selected":""}>${b.nom} — ${b.loc}</option>`).join("")}</select>
  <label>Date du paiement</label>
   <input type="date" value="${formDep.date}" onchange="formDep.date=this.value">
   <button class="btn g grand" onclick="saveRec()">Enregistrer le paiement + quittance</button></div>`;}
 function quittance(){const q=DB.quittances[DB.quittances.length-1],b=DB.biens.find(x=>x.id===q.bien),d=new Date().toLocaleDateString("fr-FR");
- return `<button class="ret" onclick="go('accueil')">← Accueil</button>
+ return `<button class="ret" onclick="go('accueil')">←</button>
  <div class="card"><b>Quittance n° ${String(q.num).padStart(4,"0")}</b><div class="doc">QUITTANCE DE LOYER
 
 Je soussigné, ${DB.proprio||"le bailleur"}, propriétaire du logement situé ${b.adresse} (${b.nom}),
@@ -361,7 +361,7 @@ function vueTrv(bid){view="trv";formTrv={bien:bid||"",etat:"planifie"};render();
 function saveTrv(){const t=prompt("Intitulé du travail ?","");if(!t)return;
  const sel=document.getElementById("rb3");DB.travaux.push({titre:t,bien:sel?sel.value:formTrv.bien,etat:formTrv.etat,date:new Date().toISOString().slice(0,10)});
  save();render();}
-function trvHtml(){return `<button class="ret" onclick="go('accueil')">← Accueil</button>
+function trvHtml(){return `<button class="ret" onclick="go('accueil')">←</button>
  <div class="card"><b>Travaux</b>
  <label>Logement</label><select id="rb3"><option value="">—</option>${DB.biens.map(b=>`<option value="${b.id}" ${formTrv.bien===b.id?"selected":""}>${b.nom}</option>`).join("")}</select>
  <button class="btn grand" onclick="formTrv.etat='planifie';saveTrv()">🔧 Planifier un travail</button>
@@ -494,7 +494,7 @@ function adminHtml(){
  const tbl=DB.biens.map(b=>{const bal=balance(b.id,anneeImpots),nd=DB.depenses.filter(d=>d.bien===b.id).length;
  return `<tr><td>${b.nom}</td><td><span class="pill ${b.statut==="Loué"?"ok":b.statut==="Travaux"?"w":"b"}">${b.statut}</span></td>
  <td>${b.loyer?eur(b.loyer+(b.charges||0)):"—"}</td><td class="${bal.n>=0?"pos":"neg"}">${eur(bal.n)}</td><td>${nd}</td></tr>`}).join("");
- return `<button class="ret" onclick="go('accueil')">← Accueil</button>
+ return `<button class="ret" onclick="go('accueil')">←</button>
  <div style="display:flex;gap:18px;flex-wrap:wrap"><div style="flex:2;min-width:340px">
  <div class="card"><b>📊 Vue d'ensemble ${anneeImpots}</b><table><tr><th>Logement</th><th>Statut</th><th>Loyer CC</th><th>Balance</th><th>Dép.</th></tr>${tbl}</table></div>
  <div class="card"><b>🧾 Impôts ${anneeImpots} — totaux par rubrique (2042/2044/2072)</b>
@@ -558,7 +558,7 @@ function pinVal(){const u=DB.users.find(x=>x.pin===pin);if(u){user=u;pin="";view
 
 function go(v){view=v;render();}
 function render(){
- let h=`<header><b>🏠 Gestion Immo</b><span class="who" onclick="user=null;pin='';render()">${user?"👤 "+user.nom+" · verrouiller 🔒":""}</span></header><main>`;
+ let h=`<header><b style="cursor:pointer" onclick="go('accueil')">🏠 Gestion Immo</b><span class="who" onclick="user=null;pin='';render()">${user?"👤 "+user.nom+" · verrouiller 🔒":""}</span></header><main>`;
  if(!user)h+=pinScreen();
  else if(view==="accueil")h+=accueil();
  else if(view==="bien")h+=ficheBien();
