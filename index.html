@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Gestion Immo</title>
+<style>
+:root{--bleu:#2563eb;--vert:#16a34a;--rouge:#dc2626;--orange:#ea580c;--gris:#64748b;--fond:#f1f5f9;--carte:#fff;--bord:#e2e8f0;--encre:#1e293b}
+*{box-sizing:border-box;margin:0;font-family:system-ui,sans-serif;color:var(--encre)}
+body{background:var(--fond);min-height:100vh}
+header{background:var(--bleu);color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:5}
+header b{color:#fff;font-size:16px}header .who{font-size:11px;opacity:.9;cursor:pointer}
+main{padding:14px;max-width:1100px;margin:0 auto}
+h3{font-size:12px;margin:14px 0 8px;color:var(--gris);text-transform:uppercase;letter-spacing:.5px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px}
+.pastille{border:none;border-radius:14px;padding:12px 6px;text-align:center;color:#fff;font-weight:700;font-size:12px;cursor:pointer;position:relative;min-height:66px;display:flex;flex-direction:column;justify-content:center;gap:3px;box-shadow:0 2px 6px rgba(15,23,42,.15)}
+.pastille .ico{font-size:20px}.pastille small{font-weight:400;font-size:10px;opacity:.9}
+.card{background:var(--carte);border:1px solid var(--bord);border-radius:12px;padding:12px;margin-bottom:10px}
+.kv{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #f8fafc;font-size:13px}.kv:last-child{border:none}
+.kv span:last-child{font-weight:700}
+.btn{display:inline-block;background:var(--bleu);color:#fff;border:none;border-radius:10px;padding:9px 12px;font-size:12px;font-weight:700;margin:3px 4px 0 0;cursor:pointer}
+.btn.g{background:var(--vert)}.btn.o{background:var(--orange)}.btn.gr{background:var(--gris)}.btn.r{background:var(--rouge)}
+.btn.grand{width:100%;text-align:center;font-size:14px;padding:13px}
+.pos{color:var(--vert)}.neg{color:var(--rouge)}
+.eche{background:#0f172a;color:#fff;border-radius:14px;padding:12px;margin-bottom:12px}
+.eche .l{display:flex;justify-content:space-between;font-size:12px;padding:5px 0;border-bottom:1px solid #1e293b}.eche .l:last-child{border:none}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--bord);border-radius:10px;font-size:14px;margin:4px 0 10px;background:#fff}
+label{font-size:11px;font-weight:700;color:var(--gris)}
+.pin{max-width:320px;margin:12vh auto;text-align:center}
+.pin .pgrid{display:grid;grid-template-columns:repeat(3,80px);gap:12px;justify-content:center;margin-top:16px}
+.pin button{height:64px;border-radius:16px;border:none;background:#fff;font-size:22px;font-weight:700;cursor:pointer;box-shadow:0 2px 6px rgba(15,23,42,.12)}
+.pin button.ok{background:var(--vert);color:#fff}
+.dots{font-size:30px;letter-spacing:10px;min-height:40px;color:var(--bleu)}
+table{width:100%;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden;font-size:13px}
+th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(--gris)}td{padding:8px 10px;border-top:1px solid #f1f5f9}
+.pill{font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px}
+.pill.ok{background:#dcfce7;color:#15803d}.pill.w{background:#fef3c7;color:#b45309}.pill.o{background:#fee2e2;color:#b91c1c}.pill.b{background:#dbeafe;color:#1d4ed8}
+.ret{font-size:12px;cursor:pointer;color:var(--bleu);font-weight:700;border:none;background:none;padding:4px 0}
+.doc{background:#fff;border:1px dashed #94a3b8;border-radius:12px;padding:14px;font-size:13px;line-height:1.6;white-space:pre-wrap}
+.ph{border-radius:8px;width:100%;height:88px;object-fit:cover}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 18px;border-radius:999px;font-size:13px;display:none;z-index:20}
+@media print{header,.ret,.btn{display:none!important}body{background:#fff}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+<script>
+const CLE="immo_gestion_locative";
+const RUBRIQUES=["Assurance","Entretien / réparations","Travaux d'amélioration","Frais de gestion","Intérêts d'emprunt","Taxe foncière / TEOM","Provisions / appels de fonds syndic","Charges non récupérées","Non déductible / usage perso","Divers"];
+const MAGASINS=[["Mr Bricolage","MB"],["Leroy Merlin","LM"],["IKEA","IK"],["Castorama","CA"],["Brico Dépôt","BD"]];
+const PIECES=["Cuisine","Salon","Chambre","Salle de bain","WC","Entrée / Extérieur"];
+const MIG={depenses:[],recettes:[],locataires:[],locations:[]};
+function seed(){
+ const b=[["d1","Logement 1","—","À définir","",null,null,null,null,null]];
+ return{version:"0.3-public",users:[{nom:"Utilisateur 1",pin:"1234",appareil:"—"},{nom:"Utilisateur 2",pin:"0000",appareil:"—"}],proprio:"le bailleur",
+ biens:b.map(x=>({id:x[0],nom:x[1],adresse:x[2],statut:x[3],meuble:x[4]==="meublé",loyer:x[5],charges:x[6],loc:x[7],bail:x[8],revisionIRL:x[9],gerance:""})),
+ depenses:MIG.depenses.map(a=>({bien:a[0],date:a[1],montant:a[2],fournisseur:a[3],rubrique:a[4],desc:a[5],annee:a[6]})),
+ recettes:MIG.recettes.map(a=>({bien:a[0],date:a[1],montant:a[2],loc:a[3],annee:a[4]})),
+ locataires:MIG.locataires,locations:MIG.locations,
+ travaux:[],
+ edls:[],quittances:[],
+ gerances:[],
+ notes:[]};}
+let DB=JSON.parse(localStorage.getItem(CLE)||"null")||seed();
+if(DB.version!=="0.3-public"){DB=seed();}
+function save(){try{localStorage.setItem(CLE,JSON.stringify(DB));toast("Enregistré ✓");}catch(e){toast("Stockage plein : exportez (Réglages)");}}
+let user=null,view="accueil",bienId=null,pin="";
+const $=h=>document.getElementById("app");
+const eur=n=>n.toLocaleString("fr-FR",{style:"currency",currency:"EUR"});
+function toast(m){const t=document.getElementById("toast");t.textContent=m;t.style.display="block";setTimeout(()=>t.style.display="none",2200);}
+function fmtD(s){return new Date(s).toLocaleDateString("fr-FR");}
+
+function echeances(){
+ const auj=new Date(),Y=auj.getFullYear(),out=[];
+ DB.biens.filter(b=>b.statut==="Loué"&&b.bail).forEach(b=>{
+  const d=new Date(b.bail);out.push({d:new Date(auj.getFullYear(),d.getMonth(),d.getDate()),t:"Révision "+(b.revisionIRL==="ILAT"?"ILAT":"IRL "+b.revisionIRL)+" — "+b.nom,c:"red",b:b.id});});
+ [[8,30],[11,30]].forEach(m=>out.push({d:new Date(Y,m[0],m[1]),t:"Charges copro trimestrielles",c:"orange"}));
+ out.push({d:new Date(Y,9,15),t:"Taxe foncière — avis à déposer",c:"yellow"});
+ out.push({d:new Date(Y,4,30),t:"Déclaration impôts (2042/2044/2072)",c:"green"});
+ return out.filter(e=>e.d>=new Date(auj.getFullYear(),auj.getMonth(),auj.getDate())).sort((a,b)=>a.d-b.d).slice(0,6);}
+
+function accueil(){
+ const l=echeances();
+ const eq=`<div class="eche"><b>🗓️ Échéancier</b>
+  ${l.map(e=>`<div class="l"><span>${{red:"🔴",orange:"🟠",yellow:"🟡",green:"🟢"}[e.c]} ${fmtD(e.d)} — ${e.t}</span><span>${e.b?`<button class="ret" style="color:#93c5fd" onclick="voirBien('${e.b}')">→</button>`:""}</span></div>`).join("")||"<div class='l'>Rien à venir ✓</div>"}
+  <div style="font-size:10px;opacity:.7;margin-top:6px">Croisement : révisions IRL, charges syndic, taxe foncière, impôts</div></div>`;
+ const pb=DB.biens.map(b=>{
+  const col={Loué:"var(--vert)","Usage perso":"#94a3b8",Travaux:"var(--orange)","À louer":"var(--gris)"}[b.statut];
+  return `<button class="pastille" style="background:${col}" onclick="voirBien('${b.id}')"><span class="ico">${b.statut==="Loué"?"🏠":b.statut==="Travaux"?"🔧":"🏢"}</span>${b.nom}<small>${b.statut}</small></button>`;}).join("");
+ const lots=`<h3>Dépenses · Recettes · Travaux</h3><div class="grid">
+  <button class="pastille" style="background:var(--rouge)" onclick="vueDep()"><span class="ico">➖</span>Dépense</button>
+  <button class="pastille" style="background:var(--vert)" onclick="vueRec()"><span class="ico">➕</span>Recette</button>
+  <button class="pastille" style="background:var(--orange)" onclick="vueTrv()"><span class="ico">🔧</span>Travaux</button>
+  <button class="pastille" style="background:#334155" onclick="vueAdmin()"><span class="ico">⚙️</span>Réglages</button></div>
+  <div class="card" style="margin-top:12px;font-size:11px;color:var(--gris)">Base : ${DB.recettes.length} loyers · ${DB.depenses.length} dépenses · ${DB.locations.length} baux. Pour démarrer : Réglages → Import JSON (base personnelle), ou créez vos logements depuis les fiches. Base alimentable en permanence.</div>`;
+ return eq+`<h3>Mes logements</h3><div class="grid">${pb}</div>`+lots;}
+
+function balance(id,an){const r=DB.recettes.filter(x=>x.bien===id&&x.annee===an).reduce((s,x)=>s+x.montant,0);
+ const d=DB.depenses.filter(x=>x.bien===id&&x.annee===an).reduce((s,x)=>s+x.montant,0);return{r,d,n:r-d};}
+function voirBien(id){bienId=id;view="bien";render();}
+function ficheBien(){
+ const b=DB.biens.find(x=>x.id===bienId),an=new Date().getFullYear(),bal=balance(bienId,an);
+ const deps=DB.depenses.filter(d=>d.bien===bienId).slice(-8).reverse();
+ const recs=DB.recettes.filter(r=>r.bien===bienId).slice(-6).reverse();
+ const loc=DB.locataires.find(l=>(l.nom||"").toLowerCase().includes((b.loc||"xx").split(" ")[0].toLowerCase()));
+ const notes=DB.notes.filter(n=>n.bien===bienId);
+ return `<button class="ret" onclick="go('accueil')">← Accueil</button>
+ <div class="card"><b>${b.nom}</b> <span class="pill ${b.statut==="Loué"?"ok":b.statut==="Travaux"?"w":"b"}">${b.statut}</span>
+  <div class="kv"><span>Adresse</span><span>${b.adresse||"—"}</span></div>
+  ${b.loyer?`<div class="kv"><span>Loyer + charges</span><span>${eur(b.loyer+(b.charges||0))} CC</span></div>`:""}
+  <div class="kv"><span>Balance ${an}</span><span class="${bal.n>=0?"pos":"neg"}">${eur(bal.n)}</span></div>
+  <div class="kv"><span>Recettes / Dépenses ${an}</span><span>${eur(bal.r)} / ${eur(bal.d)}</span></div>
+  ${b.gerance?`<div class="kv"><span>🏢 Gérance</span><span style="font-weight:700;color:var(--orange)">${b.gerance}</span></div>`:""}</div>
+ ${DB.gerances&&DB.gerances.some(g=>g.bien===bienId)?(()=>{const g=DB.gerances.find(x=>x.bien===bienId);return `<div class="card" style="background:#eff6ff"><b>🏢 ${g.nom}</b> — gérance
+  <div class="kv"><span>Mandat</span><span style="font-weight:400;font-size:11px">${g.mandat}</span></div>
+  <div class="kv"><span>Gestionnaire</span><span style="font-weight:400">${g.gest}</span></div>
+  <div class="kv"><span>Honoraires</span><span style="font-weight:400;font-size:11px">${g.honoraire}</span></div>
+  <a class="btn g" href="tel:${g.tel.replace(/\s/g,"")}">📞 ${g.tel}</a>
+  <a class="btn" href="mailto:${g.mail}">✉️ Mailer la gérance</a></div>`})():""}
+ ${notes.map(n=>`<div class="card" style="background:#fffbeb"><b>📝 Note</b><div style="font-size:12px">${n.txt}</div></div>`).join("")}
+ ${b.loc?`<div class="card"><b>${b.loc}</b> — locataire<div style="font-size:12px;color:var(--gris)">Bail ${b.bail||"—"} · ${b.meuble?"meublé":"vide"}</div>
+  <a class="btn g" href="tel:${(loc&&loc.tel||"").replace(/\s/g,"")}">📞 Appeler</a>
+  <a class="btn" href="mailto:${loc&&loc.mail||""}">✉️ Mailer</a></div>`:""}
+ <div class="card"><b>Actions</b><br/>
+  <button class="btn o" onclick="vueDep('${bienId}')">➖ Dépense ici</button>
+  <button class="btn g" onclick="vueRec('${bienId}')">➕ Recette ici</button>
+  <button class="btn gr" onclick="vueTrv('${bienId}')">🔧 Travaux</button>
+  <button class="btn" style="background:#7c3aed" onclick="vueEDL('${bienId}','entrant')">📷 EDL entrant</button>
+  <button class="btn" style="background:#7c3aed" onclick="vueEDL('${bienId}','sortant')">📷 EDL sortant</button>
+  ${DB.edls.some(e=>e.bien===bienId)?`<button class="btn gr" onclick="view='edlliste';render()">📂 EDL enregistrés (${DB.edls.filter(e=>e.bien===bienId).length})</button>`:""}</div>
+ <div class="card"><b>Dernières dépenses</b>${deps.length?deps.map(d=>`<div class="kv"><span>${fmtD(d.date)} ${(d.fournisseur||d.desc||"").slice(0,30)}</span><span class="neg">−${eur(d.montant)}</span></div>`).join(""):"<div class='kv'><span>Aucune</span><span></span></div>"}</div>
+ ${recs.length?`<div class="card"><b>Derniers loyers encaissés</b>${recs.map(r=>`<div class="kv"><span>${fmtD(r.date)} ${r.loc||""}</span><span class="pos">+${eur(r.montant)}</span></div>`).join("")}</div>`:""}`;}
+
+let formDep={};
+function vueDep(bid){view="dep";formDep={bien:bid||"",date:new Date().toISOString().slice(0,10),rubrique:"Entretien / réparations"};render();}
+function vueDepMag(m){formDep.fournisseur=m[0];formDep.rubrique="Entretien / réparations";render();}
+function saveDep(){
+ const m=parseFloat(prompt("Montant en € ?",""));if(!m||m<=0)return;
+ DB.depenses.push({bien:formDep.bien,montant:m,date:formDep.date,fournisseur:formDep.fournisseur||"",rubrique:document.getElementById("rub").value,desc:"",annee:+formDep.date.slice(0,4)});
+ save();view=formDep.bien?"bien":"accueil";render();}
+function formDepHtml(){
+ return `<button class="ret" onclick="go('accueil')">← Accueil</button>
+ <div class="card"><b>Nouvelle dépense</b>
+  <h3>Magasin habituel</h3><div class="grid">
+  ${MAGASINS.map(m=>`<button class="pastille" style="background:${formDep.fournisseur===m[0]?"var(--bleu)":"#334155"}" onclick='vueDepMag(${JSON.stringify(m)})'><span class="ico">🛒</span>${m[1]}</button>`).join("")}</div>
+  <label>Logement</label><select onchange="formDep.bien=this.value">
+  <option value="">— choisir —</option>${DB.biens.map(b=>`<option value="${b.id}" ${formDep.bien===b.id?"selected":""}>${b.nom}</option>`).join("")}</select>
+  <label>Rubrique fiscale (2042/2044/2072)</label>
+  <select id="rub">${RUBRIQUES.map(r=>`<option ${formDep.rubrique===r?"selected":""}>${r}</option>`).join("")}</select>
+  <button class="btn o grand" onclick="saveDep()">Saisir le montant ➖</button></div>
+ <div class="card"><b>Dernières dépenses</b>
+ ${DB.depenses.slice(-12).reverse().map(d=>{const b=DB.biens.find(x=>x.id===d.bien);return `<div class="kv"><span>${fmtD(d.date)} · ${b?b.nom:"—"} · ${(d.fournisseur||d.desc||"").slice(0,26)}</span><span class="neg">−${eur(d.montant)}</span></div>`}).join("")}</div>`;}
+
+function vueRec(bid){view="rec";formDep={bien:bid||"",date:new Date().toISOString().slice(0,10)};render();}
+function saveRec(){
+ const b=DB.biens.find(x=>x.id===document.getElementById("rb2").value);if(!b||!b.loyer){toast("Choisir un logement loué");return;}
+ const cc=b.loyer+(b.charges||0),d=formDep.date,mois=new Date(d).toLocaleDateString("fr-FR",{month:"long",year:"numeric"});
+ DB.recettes.push({bien:b.id,montant:cc,date:d,annee:+d.slice(0,4),loc:b.loc});
+ DB.quittances.push({num:DB.quittances.length+1,bien:b.id,loc:b.loc,mois,montant:cc,date:d});
+ save();view="quit";render();}
+function formRecHtml(){return `<button class="ret" onclick="go('accueil')">← Accueil</button>
+ <div class="card"><b>Recette — paiement de loyer</b>
+ <label>Logement loué</label><select id="rb2">${DB.biens.filter(b=>b.loyer).map(b=>`<option value="${b.id}" ${formDep.bien===b.id?"selected":""}>${b.nom} — ${b.loc}</option>`).join("")}</select>
+ <button class="btn g grand" onclick="saveRec()">Enregistrer le paiement + quittance</button></div>`;}
+function quittance(){const q=DB.quittances[DB.quittances.length-1],b=DB.biens.find(x=>x.id===q.bien),d=new Date().toLocaleDateString("fr-FR");
+ return `<button class="ret" onclick="go('accueil')">← Accueil</button>
+ <div class="card"><b>Quittance n° ${String(q.num).padStart(4,"0")}</b><div class="doc">QUITTANCE DE LOYER
+
+Je soussigné, ${DB.proprio||"le bailleur"}, propriétaire du logement situé ${b.adresse} (${b.nom}),
+déclare avoir reçu de ${q.loc} la somme de ${eur(q.montant)} (montant total),
+au titre du loyer et des charges du mois de ${q.mois}, et lui en donne quittance,
+sous réserve de tous mes droits.
+
+Quittance établie le ${d}. Signée électroniquement par le bailleur.</div>
+ <a class="btn" href="mailto:">✉️ Envoyer par mail au locataire</a>
+ <button class="btn gr" onclick="go('accueil')">Terminer</button></div>`;}
+
+let formTrv={};
+function vueTrv(bid){view="trv";formTrv={bien:bid||"",etat:"planifie"};render();}
+function saveTrv(){const t=prompt("Intitulé du travail ?","");if(!t)return;
+ const sel=document.getElementById("rb3");DB.travaux.push({titre:t,bien:sel?sel.value:formTrv.bien,etat:formTrv.etat,date:new Date().toISOString().slice(0,10)});
+ save();render();}
+function trvHtml(){return `<button class="ret" onclick="go('accueil')">← Accueil</button>
+ <div class="card"><b>Travaux</b>
+ <label>Logement</label><select id="rb3"><option value="">—</option>${DB.biens.map(b=>`<option value="${b.id}" ${formTrv.bien===b.id?"selected":""}>${b.nom}</option>`).join("")}</select>
+ <button class="btn grand" onclick="formTrv.etat='planifie';saveTrv()">🔧 Planifier un travail</button>
+ <button class="btn g grand" onclick="formTrv.etat='realise';saveTrv()">✅ Travail réalisé (facture intégrée)</button></div>
+ ${DB.travaux.length?`<div class="card"><b>Suivi</b>${DB.travaux.map((t,i)=>{const b=DB.biens.find(x=>x.id===t.bien);
+  return `<div class="kv"><span>${t.etat==="planifie"?"🔧":"✅"} ${t.titre} · ${b?b.nom:"—"}</span>
+  <span>${t.etat==="planifie"? `<button class="btn" style="padding:4px 8px" onclick="DB.travaux[${i}].etat='realise';save();render()">Facture reçue → réalisé</button>`:`<span class="pill ok">Réalisé</span>`}</span></div>`}).join("")}</div>`:""}`;}
+
+let edl=null;
+function vueEDL(bid,type){
+ const b=DB.biens.find(x=>x.id===bid);
+ const entrant=DB.edls.filter(e=>e.bien===bid&&e.type==="entrant").slice(-1)[0];
+ edl={bien:bid,type,loc:b.loc,date:new Date().toISOString().slice(0,10),pieces:PIECES.map(p=>({nom:p,photos:[],obs:"",refObs:entrant?entrant.pieces.find(q=>q.nom===p)||null:null})),sig:null};
+ view="edl";render();}
+function addPhoto(pi,input){
+ const f=input.files[0];if(!f)return;
+ const r=new FileReader();
+ r.onload=e=>{const img=new Image();img.onload=()=>{
+  const c=document.createElement("canvas"),max=640,s=Math.min(max/img.width,max/img.height,1);
+  c.width=img.width*s;c.height=img.height*s;
+  c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  edl.pieces[pi].photos.push(c.toDataURL("image/jpeg",.6));
+  render();};img.src=e.target.result;};
+ r.readAsDataURL(f);}
+function edlHtml(){
+ const b=DB.biens.find(x=>x.id===edl.bien);
+ return `<button class="ret" onclick="go('bien')">← ${b.nom}</button>
+ <div class="card"><b>État des lieux ${edl.type==="entrant"?"ENTRANT":"SORTANT"}</b> — ${b.nom}
+  <div style="font-size:12px;color:var(--gris)">Locataire : ${edl.loc||"—"} · ${fmtD(edl.date)} · opérateur : ${user.nom}</div>
+  ${edl.type==="sortant"?`<div style="font-size:11px;color:var(--orange);margin-top:4px">Comparé automatiquement à l'EDL entrant (côte à côte).</div>`:""}</div>
+ ${edl.pieces.map((p,i)=>`<div class="card"><b>${p.nom}</b>
+  ${p.refObs&&edl.type==="sortant"?`<div class="kv"><span> Entrant : </span><span style="font-weight:400">${p.refObs.obs||"—"}</span></div>`:""}
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0">
+  ${p.photos.map(ph=>`<img class="ph" src="${ph}">`).join("")||"<div style='font-size:11px;color:#94a3b8;grid-column:span 3'>Aucune photo</div>"}</div>
+  <label class="btn gr" style="cursor:pointer">📷 Photo<input type="file" accept="image/*" capture="environment" style="display:none" onchange="addPhoto(${i},this)"></label>
+  <input placeholder="Observations de la pièce…" value="${p.obs.replace(/"/g,"&quot;")}" onchange="edl.pieces[${i}].obs=this.value"></div>`).join("")}
+ <div class="card"><b>Signature du locataire</b>
+  <canvas id="sc" width="300" height="120" style="width:100%;border:2px dashed #94a3b8;border-radius:10px;background:#fff;touch-action:none"></canvas>
+  <button class="btn gr" onclick="initSig()">↺ Effacer</button>
+  <button class="btn" onclick="edl.sig=document.getElementById('sc').toDataURL('image/png');render()">✅ Capturer la signature</button>
+  ${edl.sig?`<div style="margin-top:6px"><img src="${edl.sig}" style="height:60px;border:1px solid var(--bord);border-radius:8px;background:#fff">
+  <span class="pill ok">Signé, horodaté ${new Date().toLocaleString("fr-FR")}</span></div>`:"<span class='pill w'>En attente de signature</span>"}</div>
+ <button class="btn g grand" onclick="valideEDL()">✅ Terminer et générer le document</button>`;}
+function initSig(){const c=document.getElementById("sc"),x=c.getContext("2d");x.clearRect(0,0,c.width,c.height);
+ x.lineWidth=2;x.lineCap="round";x.strokeStyle="#1e293b";let on=false;
+ const pos=e=>{const r=c.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+ c.onpointerdown=e=>{on=true;const[x0,y0]=pos(e);x.beginPath();x.moveTo(x0,y0)};
+ c.onpointermove=e=>{if(!on)return;const[x0,y0]=pos(e);x.lineTo(x0,y0);x.stroke()};
+ c.onpointerup=c.onpointerleave=()=>on=false;}
+function valideEDL(){
+ if(!edl.sig&&!confirm("Enregistrer sans signature du locataire ?"))return;
+ edl.horodatage=new Date().toISOString();edl.pieces=edl.pieces.filter(p=>p.photos.length||p.obs);
+ DB.edls.push(edl);save();view="edldoc";render();}
+function edlDocHtml(){
+ const e=DB.edls[DB.edls.length-1],b=DB.biens.find(x=>x.id===e.bien);
+ return `<button class="ret" onclick="go('bien')">← ${b.nom}</button>
+ <div class="card"><b>Document EDL ${e.type==="entrant"?"entrant":"sortant"} — ${b.nom}</b>
+ <div class="doc">ÉTAT DES LIEUX ${e.type.toUpperCase()}
+
+Logement : ${b.nom} — ${b.adresse}
+Locataire : ${e.loc||"—"}
+Bailleur : ${DB.proprio||"—"}
+Date : ${fmtD(e.date)} — ${new Date(e.horodatage).toLocaleString("fr-FR")}
+Constaté en présence des parties, pièce par pièce, avec photographies annexées.</div>
+ ${e.pieces.map(p=>`<div class="card"><b>${p.nom}</b><div class="kv"><span>Observations</span><span style="font-weight:400">${p.obs||"—"}</span></div>
+ <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${p.photos.map(ph=>`<img class="ph" src="${ph}">`).join("")}</div></div>`).join("")}
+ ${e.sig?`<div class="card"><b>Signature du locataire</b><div style="font-size:11px;color:var(--gris)">Horodatée ${new Date(e.horodatage).toLocaleString("fr-FR")}</div><img src="${e.sig}" style="height:90px;background:#fff;border:1px solid var(--bord);border-radius:8px"></div>`:""}
+ <button class="btn grand" onclick="window.print()">🖨️ Imprimer / Enregistrer en PDF</button></div>`;}
+function edlListeHtml(){
+ const l=DB.edls.filter(e=>e.bien===bienId);
+ return `<button class="ret" onclick="go('bien')">← ${DB.biens.find(x=>x.id===bienId).nom}</button>
+ <div class="card"><b>EDL enregistrés</b>
+ ${l.map(e=>`<div class="kv"><span>${e.type==="entrant"?"🟢":"🔵"} EDL ${e.type} · ${fmtD(e.date)}</span>
+ <span><button class="btn" style="padding:4px 8px" onclick="voirEDL(${DB.edls.indexOf(e)})">Voir</button></span></div>`).join("")||"<div class='kv'><span>Aucun</span><span></span></div>"}</div>`;}
+let edlVoir=0;
+function voirEDL(i){edlVoir=i;view="edlvoir";render();}
+function edlVoirHtml(){const e=DB.edls[edlVoir],b=DB.biens.find(x=>x.id===e.bien);
+ let h=`<button class="ret" onclick="view='edlliste';render()">← Liste</button>
+ <div class="card"><b>EDL ${e.type} — ${b.nom} (${fmtD(e.date)})</b>`;
+ e.pieces.forEach(p=>{h+=`<div class="kv"><span>${p.nom}</span><span style="font-weight:400">${p.obs||"—"}</span></div>
+ <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:4px 0">${p.photos.map(ph=>`<img class="ph" src="${ph}">`).join("")}</div>`});
+ if(e.sig)h+=`<div class="card"><b>Signature locataire</b><img src="${e.sig}" style="height:80px;background:#fff"></div>`;
+ return h+"</div>";}
+
+let anneeImpots=new Date().getFullYear();
+function vueAdmin(){view="admin";render();}
+function adminHtml(){
+ const tbl=DB.biens.map(b=>{const bal=balance(b.id,anneeImpots),nd=DB.depenses.filter(d=>d.bien===b.id).length;
+ return `<tr><td>${b.nom}</td><td><span class="pill ${b.statut==="Loué"?"ok":b.statut==="Travaux"?"w":"b"}">${b.statut}</span></td>
+ <td>${b.loyer?eur(b.loyer+(b.charges||0)):"—"}</td><td class="${bal.n>=0?"pos":"neg"}">${eur(bal.n)}</td><td>${nd}</td></tr>`}).join("");
+ return `<button class="ret" onclick="go('accueil')">← Accueil</button>
+ <div style="display:flex;gap:18px;flex-wrap:wrap"><div style="flex:2;min-width:340px">
+ <div class="card"><b>📊 Vue d'ensemble ${anneeImpots}</b><table><tr><th>Logement</th><th>Statut</th><th>Loyer CC</th><th>Balance</th><th>Dép.</th></tr>${tbl}</table></div>
+ <div class="card"><b>🧾 Impôts ${anneeImpots} — totaux par rubrique (2042/2044/2072)</b>
+ ${RUBRIQUES.slice(0,9).map(r=>{const t=DB.depenses.filter(d=>d.annee===anneeImpots&&d.rubrique===r).reduce((s,d)=>s+d.montant,0);
+ return t?`<div class="kv"><span>${r}</span><span>${eur(t)}</span></div>`:""}).join("")||"<div class='kv'><span>Aucune dépense cette année</span><span></span></div>"}
+ <div><button class="btn" onclick="anneeImpots=prompt('Année ?',${anneeImpots});if(anneeImpots)anneeImpots=+anneeImpots;render()">Changer d'année</button></div></div></div>
+ <div style="flex:1;min-width:280px">
+ <div class="card"><b>👤 Utilisateurs & PIN</b>
+  ${DB.users.map((u,i)=>`<div class="kv"><span>${u.nom} (${u.appareil})</span><span><input style="width:80px;margin:0" value="${u.pin}" onchange="DB.users[${i}].pin=this.value;save()"></span></div>`).join("")}
+  <button class="btn" onclick="const n=prompt('Nom ?');if(n){DB.users.push({nom:n,pin:'1111',appareil:'—'});save();render()}">+ Utilisateur</button></div>
+ <div class="card"><b>💾 Données</b>
+  <button class="btn" onclick="exporter()">📤 Export JSON</button>
+  <label class="btn gr" style="cursor:pointer">📥 Import JSON<input type="file" accept=".json" style="display:none" onchange="importer(this)"></label>
+  <button class="btn r" onclick="if(confirm('Tout effacer et repartir de la base initiale ?')){DB=seed();save();render()}">↺ Réinitialiser</button>
+  <div style="font-size:11px;color:var(--gris);margin-top:8px">${DB.recettes.length} loyers · ${DB.depenses.length} dépenses. Base alimentable en permanence.</div></div>
+ <div class="card"><b>🚧 Prochaines briques</b><div style="font-size:12px;line-height:1.8">Connexion Cozy (synchro) · Génération PDF/DOCX · Imports PDF/Word · Agenda Google/Apple · IRL INSEE · Module syndics · Module gérances/agences</div></div></div></div>`;}
+function exporter(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(DB,null,1)],{type:"application/json"}));a.download="base-gestion-immo.json";a.click();}
+function importer(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=e=>{try{DB=JSON.parse(e.target.result);save();render();}catch(x){toast("Fichier invalide")}};r.readAsText(f);}
+
+function pinScreen(){
+ return `<div class="pin"><b style="font-size:20px">🔐 Gestion Immo</b><div style="font-size:12px;color:var(--gris)">Entrez votre code à 4 chiffres</div>
+ <div class="dots">${"●".repeat(pin.length)}${"○".repeat(4-pin.length)}</div>
+ <div class="pgrid">${[1,2,3,4,5,6,7,8,9].map(n=>`<button onclick="pinTap(${n})">${n}</button>`).join("")}
+ <button onclick="pin='';render()">C</button><button onclick="pinTap(0)">0</button><button class="ok" onclick="pinVal()">✓</button></div></div>`;}
+function pinTap(n){if(pin.length<4){pin+=n;render();}}
+function pinVal(){const u=DB.users.find(x=>x.pin===pin);if(u){user=u;pin="";view="accueil";render();}else{pin="";toast("Code incorrect");render();}}
+
+function go(v){view=v;render();}
+function render(){
+ let h=`<header><b>🏠 Gestion Immo</b><span class="who" onclick="user=null;pin='';render()">${user?"👤 "+user.nom+" · verrouiller 🔒":""}</span></header><main>`;
+ if(!user)h+=pinScreen();
+ else if(view==="accueil")h+=accueil();
+ else if(view==="bien")h+=ficheBien();
+ else if(view==="dep")h+=formDepHtml();
+ else if(view==="rec")h+=formRecHtml();
+ else if(view==="quit")h+=quittance();
+ else if(view==="trv")h+=trvHtml();
+ else if(view==="edl")h+=edlHtml();
+ else if(view==="edldoc")h+=edlDocHtml();
+ else if(view==="edlliste")h+=edlListeHtml();
+ else if(view==="edlvoir")h+=edlVoirHtml();
+ else if(view==="admin")h+=adminHtml();
+ h+=`</main>`;$().innerHTML=h;
+ if(view==="edl"&&document.getElementById("sc"))initSig();}
+render();
+</script>
+</body>
+</html>
