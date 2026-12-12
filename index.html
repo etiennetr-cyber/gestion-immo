@@ -183,7 +183,7 @@ function syndicCard(b){
 function openModal(h){closeModal();const d=document.createElement("div");d.className="mback";d.id="mback";d.onclick=function(e){if(e.target===d)closeModal();};d.innerHTML='<div class="mwin">'+h+'</div>';document.body.appendChild(d);}
 function closeModal(){const d=document.getElementById("mback");if(d)d.remove();}
 function esc(s){return String(s||"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");}
-function fld(l,v,id){return '<label>'+l+'</label><input id="'+id+'" value="'+esc(v)+'">';}
+function fld(l,v,id,t){return '<label>'+l+'</label><input id="'+id+'" type="'+(t||"text")+'" value="'+esc(v)+'">';}
 function syndicModal(id){
  const b=DB.biens.find(x=>x.id===id),s=b.syndic||{};
  let h='<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">🏢 Syndic</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>';
@@ -218,7 +218,7 @@ function locShow(l){
 function locForm(bid,lid){
  const l=lid==="new"?null:DB.locataires.find(x=>x.id===lid);
  openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>'+(l?"✎ Modifier":"＋ Nouveau")+' locataire</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
- +fld("Nom (NOM Prénom)",l&&l.nom,"lf_nom")+fld("Téléphone",l&&l.tel,"lf_tel")+fld("Email",l&&l.mail,"lf_mail")+fld("Date de naissance",l&&l.naissance,"lf_nai")+fld("Entrée (AAAA-MM-JJ)",l&&l.entree,"lf_in")+fld("Sortie (AAAA-MM-JJ)",l&&l.sortie,"lf_out")+fld("Garant / caution",l&&l.garant,"lf_gar")+fld("Statut",l&&l.statut,"lf_st")
+ +fld("Nom (NOM Prénom)",l&&l.nom,"lf_nom")+fld("Téléphone",l&&l.tel,"lf_tel")+fld("Email",l&&l.mail,"lf_mail")+fld("Date de naissance",l&&l.naissance,"lf_nai")+fld("Entrée",l&&l.entree,"lf_in","date")+fld("Sortie",l&&l.sortie,"lf_out","date")+fld("Garant / caution",l&&l.garant,"lf_gar")+fld("Statut",l&&l.statut,"lf_st")
  +'<label>Notes</label><textarea id="lf_no" rows="3">'+esc(l&&l.notes)+'</textarea>'
  +'<button class="btn g grand" onclick="locSave(\''+bid+'\',\''+lid+'\')">💾 Enregistrer</button>');}
 function locSave(bid,lid){
@@ -318,6 +318,8 @@ function formDepHtml(){
   ${MAGASINS.map(m=>`<button class="pastille" style="background:${m[1]}" onclick='vueDepMag(${JSON.stringify(m)})'><span class="ico">🛒</span>${m[0]}${formDep.fournisseur===m[0]?" ✓":""}</button>`).join("")}</div>
   <label>Logement</label><select onchange="formDep.bien=this.value">
   <option value="">— choisir —</option>${DB.biens.map(b=>`<option value="${b.id}" ${formDep.bien===b.id?"selected":""}>${b.nom}</option>`).join("")}</select>
+  <label>Date</label>
+  <input type="date" value="${formDep.date}" onchange="formDep.date=this.value">
   <label>Rubrique fiscale (2042/2044/2072)</label>
   <select id="rub">${RUBRIQUES.map(r=>`<option ${formDep.rubrique===r?"selected":""}>${r}</option>`).join("")}</select>
   <button class="btn o grand" onclick="saveDep()">Saisir le montant ➖</button></div>
@@ -334,7 +336,9 @@ function saveRec(){
 function formRecHtml(){return `<button class="ret" onclick="go('accueil')">← Accueil</button>
  <div class="card"><b>Recette — paiement de loyer</b>
  <label>Logement loué</label><select id="rb2">${DB.biens.filter(b=>b.loyer).map(b=>`<option value="${b.id}" ${formDep.bien===b.id?"selected":""}>${b.nom} — ${b.loc}</option>`).join("")}</select>
- <button class="btn g grand" onclick="saveRec()">Enregistrer le paiement + quittance</button></div>`;}
+ <label>Date du paiement</label>
+  <input type="date" value="${formDep.date}" onchange="formDep.date=this.value">
+  <button class="btn g grand" onclick="saveRec()">Enregistrer le paiement + quittance</button></div>`;}
 function quittance(){const q=DB.quittances[DB.quittances.length-1],b=DB.biens.find(x=>x.id===q.bien),d=new Date().toLocaleDateString("fr-FR");
  return `<button class="ret" onclick="go('accueil')">← Accueil</button>
  <div class="card"><b>Quittance n° ${String(q.num).padStart(4,"0")}</b><div class="doc">QUITTANCE DE LOYER
@@ -420,6 +424,8 @@ function edlRefEditHtml(){
  return `<button class="ret" onclick="go('bien')">← ${b.nom}</button>
  <div class="card"><b>✎ EDL entrant de référence</b>
  <div style="font-size:12px;color:var(--gris)">Une ligne par élément, dans l'ordre de la visite. Une ligne vide sépare deux pièces ; la première ligne de chaque bloc est le nom de la pièce.</div>
+ <label>Date de l'EDL entrant</label>
+ <input type="date" id="refDate" value="${r&&r.date||''}">
  <textarea id="refTxt" rows="14">${txt.replace(/</g,"&lt;")}</textarea>
  <button class="btn g grand" onclick="saveRefTxt()">💾 Enregistrer le déroulé</button></div>`;}
 function saveRefTxt(){
@@ -427,7 +433,7 @@ function saveRefTxt(){
  const secs=t.split(/\n\s*\n/).map(x=>x.split("\n").map(l=>l.trim()).filter(Boolean)).filter(a=>a.length);
  if(!secs.length){toast("Déroulé vide");return;}
  const b=DB.biens.find(x=>x.id===bienId);
- b.edlRef={date:prompt("Date de l'EDL entrant ? (optionnel)",(b.edlRef&&b.edlRef.date)||"")||"",sections:secs.map(a=>({nom:a[0],lignes:a.slice(1)}))};
+ b.edlRef={date:(document.getElementById("refDate")||{value:""}).value||"",sections:secs.map(a=>({nom:a[0],lignes:a.slice(1)}))};
  save();view="edlref";render();}
 function initSig(){const c=document.getElementById("sc"),x=c.getContext("2d");x.clearRect(0,0,c.width,c.height);
  x.lineWidth=2;x.lineCap="round";x.strokeStyle="#1e293b";let on=false;
