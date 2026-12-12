@@ -48,16 +48,19 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.4";
-const TOKEN="{{.Token}}";
-const COZY=!TOKEN.startsWith("{{");
+const VERSION="0.4.1";
+const TOKEN_INJ="{{.Token}}";
+const INJ=!TOKEN_INJ.startsWith("{{");
+let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
+let COZY=INJ||!!(OA&&OA.token);
 const DT_BASE="io.github.etiennetr-cyber.immo.base";
 const DT_EDL="io.github.etiennetr-cyber.immo.edl";
 let baseDoc=null,edlFull=null,syncTimer=null;
 async function api(type,m,id,body){
- const o={method:m,headers:{"Content-Type":"application/json","Authorization":"Bearer "+TOKEN}};
+ const o={method:m,headers:{"Content-Type":"application/json","Authorization":"Bearer "+(INJ?TOKEN_INJ:OA.token)}};
  if(body)o.body=JSON.stringify(body);
- const r=await fetch("data/"+type+"/"+(id||""),o);
+ const r=await fetch((INJ?"":"https://"+OA.domain+"/")+"data/"+type+"/"+(id||""),o);
+ if(r.status===401&&OA&&OA.refresh&&!api._r){api._r=1;try{await refreshOA();return await api(type,m,id,body);}finally{api._r=0;}}
  if(!r.ok){const e=new Error("HTTP "+r.status);e.status=r.status;throw e;}
  return r.json().catch(()=>null);}
 function planSync(){if(syncTimer)clearTimeout(syncTimer);syncTimer=setTimeout(syncBase,700);}
@@ -71,6 +74,32 @@ async function syncBase(){
    payload._id=(d&&d.id)||null;payload._rev=(d&&d.rev)||null;baseDoc=payload;}
  }catch(e){toast("⚠ Synchro Cozy en attente");}}
 
+/* ---- OAuth vers un Cozy (app hébergée hors store, ex. GitHub Pages) ---- */
+function b64u(a){return btoa(String.fromCharCode.apply(null,a)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
+async function connectCozy(){
+ const d=(prompt("Adresse de votre Cozy (ex. etienne.mycozy.cloud) :","")||"").replace(/^https?:\/\//,"").replace(/\/+$/,"");
+ if(!d)return;
+ const cid=localStorage.getItem("immo_cid")||prompt("Client ID (reçu à l'enregistrement OAuth sur votre Cozy) :","");
+ if(!cid)return;localStorage.setItem("immo_cid",cid);
+ const v=b64u(crypto.getRandomValues(new Uint8Array(32)));
+ const h=b64u(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v))));
+ sessionStorage.setItem("immo_pkce",JSON.stringify({v,d}));
+ const ru=location.origin+location.pathname;
+ location.href="https://"+d+"/auth/authorize?client_id="+encodeURIComponent(cid)+"&response_type=code&redirect_uri="+encodeURIComponent(ru)+"&scope="+encodeURIComponent(DT_BASE+" "+DT_EDL)+"&state=immo&code_challenge="+h+"&code_challenge_method=S256";}
+async function refreshOA(){
+ try{const r=await fetch("https://"+OA.domain+"/auth/token",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({grant_type:"refresh_token",refresh_token:OA.refresh,client_id:localStorage.getItem("immo_cid")})});
+ const j=await r.json();if(!j.access_token)throw 0;
+ OA={domain:OA.domain,token:j.access_token,refresh:j.refresh_token||OA.refresh};localStorage.setItem("immo_oauth",JSON.stringify(OA));}
+ catch(e){decoCozy();toast("Session Cozy expirée, reconnexion nécessaire");}}
+async function oauthCode(code){
+ const pk=sessionStorage.getItem("immo_pkce");if(!pk)return false;
+ const {v,d}=JSON.parse(pk);
+ const r=await fetch("https://"+d+"/auth/token",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({grant_type:"authorization_code",client_id:localStorage.getItem("immo_cid"),code:code,redirect_uri:location.origin+location.pathname,code_verifier:v})});
+ const j=await r.json();if(!j.access_token)throw new Error("token");
+ OA={domain:d,token:j.access_token,refresh:j.refresh_token||null};localStorage.setItem("immo_oauth",JSON.stringify(OA));
+ sessionStorage.removeItem("immo_pkce");history.replaceState(null,"",location.pathname);COZY=true;return true;}
+function decoCozy(){OA=null;localStorage.removeItem("immo_oauth");COZY=INJ;}
+
 const CLE="immo_gestion_locative";
 const RUBRIQUES=["Assurance","Entretien / réparations","Travaux d'amélioration","Frais de gestion","Intérêts d'emprunt","Taxe foncière / TEOM","Provisions / appels de fonds syndic","Charges non récupérées","Non déductible / usage perso","Divers"];
 const MAGASINS=[["Mr Bricolage","MB"],["Leroy Merlin","LM"],["IKEA","IK"],["Castorama","CA"],["Brico Dépôt","BD"]];
@@ -83,6 +112,8 @@ function seed(){
  travaux:[],edls:[],quittances:[],gerances:[],notes:[]};}
 let DB=seed();
 (async function init(){
+ const qp=new URLSearchParams(location.search);
+ if(qp.get("state")==="immo"&&qp.get("code")){try{await oauthCode(qp.get("code"))}catch(e){toast("Connexion Cozy échouée")}}
  if(COZY){
   try{const r=await api(DT_BASE,"POST","_all_docs?include_docs=true",{});
    const row=(r&&r.rows||[]).find(x=>x.doc);
@@ -92,7 +123,7 @@ let DB=seed();
   else{toast("Connecté à Cozy ✓");}
  }else{
   DB=JSON.parse(localStorage.getItem(CLE)||"null")||seed();
-  if(DB.version!==VERSION){DB=seed();}
+  if(!DB.version){DB=seed();}
  }
  render();
 })();
@@ -334,6 +365,8 @@ function adminHtml(){
   <label class="btn gr" style="cursor:pointer">📥 Import JSON<input type="file" accept=".json" style="display:none" onchange="importer(this)"></label>
   ${COZY?"":`<button class="btn r" onclick="if(confirm('Tout effacer et repartir de la base initiale ?')){DB=seed();save();render()}">↺ Réinitialiser</button>`}
   <div style="font-size:11px;color:var(--gris);margin-top:8px">${DB.recettes.length} loyers · ${DB.depenses.length} dépenses · ${DB.edls.length} EDL. Base alimentable en permanence.</div></div>
+ <div class="card"><b>☁️ Synchronisation Cozy</b>
+  ${INJ?'<div style="font-size:12px">App installée via le store Cozy ✓ synchronisation native</div>':OA?`<div class="kv"><span>Connecté à</span><span style="font-weight:400">${OA.domain}</span></div><button class="btn r" onclick="decoCozy();location.reload()">Se déconnecter</button>`:`<div style="font-size:12px;color:var(--gris)">Mode local (données dans ce navigateur). Connectez votre Cozy pour synchroniser tous vos appareils.</div><button class="btn" onclick="connectCozy()">☁️ Se connecter à mon Cozy</button>`}</div>
  <div class="card"><b>🚧 Prochaines briques</b><div style="font-size:12px;line-height:1.8">Publication registre Cozy · Génération PDF/DOCX · Imports PDF/Word · Agenda Google/Apple · IRL INSEE · Module syndics · Archivage Twake Drive</div></div></div></div>`;}
 function exporter(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(DB,null,1)],{type:"application/json"}));a.download="base-gestion-immo.json";a.click();}
 function importer(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=e=>{try{DB=JSON.parse(e.target.result);if(!DB.edls)DB.edls=[];save();render();}catch(x){toast("Fichier invalide")}};r.readAsText(f);}

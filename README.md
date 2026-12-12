@@ -32,3 +32,8 @@ utilisateur restent dans SON Cozy (pile CouchDB), hors de ce code.
 
 ## Licence
 MIT — voir LICENSE.
+
+
+## Mode hébergé hors Cozy (v0.4.1)
+
+L'application peut se synchroniser avec n'importe quel Cozy sans passer par le store : Réglages → « Se connecter à mon Cozy », flux OAuth2 avec PKCE (client public, sans secret). Enregistrer une fois un client sur son instance (POST /auth/register, token_endpoint_auth_method: none, redirect_uri = URL de l'app), saisir le client_id, et les données synchronisent sur les doctypes de l'app. Sans connexion : mode local (localStorage du navigateur).
