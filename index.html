@@ -48,7 +48,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.5.1";
+const VERSION="0.5.2";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -213,6 +213,7 @@ function ficheBien(){
   <button class="btn o" onclick="vueDep('${bienId}')">➖ Dépense ici</button>
   <button class="btn g" onclick="vueRec('${bienId}')">➕ Recette ici</button>
   <button class="btn gr" onclick="vueTrv('${bienId}')">🔧 Travaux</button>
+  <button class="btn gr" onclick="view='edlref';render()">${b.edlRef?"📖 EDL entrant de référence (déroulé)":"📖 Enregistrer l'EDL entrant de référence"}</button>
   <button class="btn" style="background:#7c3aed" onclick="vueEDL('${bienId}','entrant')">📷 EDL entrant</button>
   <button class="btn" style="background:#7c3aed" onclick="vueEDL('${bienId}','sortant')">📷 EDL sortant</button>
   ${DB.edls.some(e=>e.bien===bienId)?`<button class="btn gr" onclick="view='edlliste';render()">📂 EDL enregistrés (${DB.edls.filter(e=>e.bien===bienId).length})</button>`:""}</div>
@@ -283,7 +284,9 @@ let edl=null;
 function vueEDL(bid,type){
  const b=DB.biens.find(x=>x.id===bid);
  const entrant=DB.edls.filter(e=>e.bien===bid&&e.type==="entrant").slice(-1)[0];
- edl={bien:bid,type,loc:b.loc,date:new Date().toISOString().slice(0,10),pieces:PIECES.map(p=>({nom:p,photos:[],obs:"",refObs:null})),sig:null};
+ const ref=b.edlRef;
+ edl={bien:bid,type,loc:b.loc,date:new Date().toISOString().slice(0,10),
+  pieces:(ref?ref.sections.map(s=>({nom:s.nom,lignes:s.lignes})):PIECES.map(p=>({nom:p,lignes:null}))).map(p=>({nom:p.nom,photos:[],obs:(type==="entrant"&&p.lignes)?p.lignes.join("\n"):"",refObs:p.lignes?{obs:p.lignes.join("\n")}:null})),sig:null};
  if(entrant){(async()=>{try{const full=entrant.id?await api(DT_EDL,"GET",entrant.id):entrant;
   edl.pieces.forEach(p=>{const q=(full.pieces||[]).find(x=>x.nom===p.nom);if(q)p.refObs=q;});render();}catch(e){}})();}
  view="edl";render();}
@@ -316,6 +319,32 @@ function edlHtml(){
   ${edl.sig?`<div style="margin-top:6px"><img src="${edl.sig}" style="height:60px;border:1px solid var(--bord);border-radius:8px;background:#fff">
   <span class="pill ok">Signé, horodaté ${new Date().toLocaleString("fr-FR")}</span></div>`:"<span class='pill w'>En attente de signature</span>"}</div>
  <button class="btn g grand" onclick="valideEDL()">✅ Terminer et générer le document</button>`;}
+function edlRefHtml(){
+ const b=DB.biens.find(x=>x.id===bienId),r=b.edlRef;
+ let h=`<button class="ret" onclick="go('bien')">← ${b.nom}</button>
+ <div class="card"><b>📖 EDL entrant de référence</b> — ${b.nom}`;
+ if(!r)return h+"<div style='font-size:12px;color:var(--gris)'>Aucun déroulé enregistré</div></div>";
+ h+=`${r.date?`<div class="kv"><span>Date</span><span style="font-weight:400">${r.date}</span></div>`:""}
+ <div style="font-size:11px;color:var(--gris)">Ce déroulé est utilisé automatiquement pour les EDL de ce bien. ${r.sections.length} sections dans l'ordre de la visite.</div>
+ <button class="btn gr" onclick="view='edlrefedit';render()">✎ Coller / modifier le déroulé</button>
+ <button class="btn r" onclick="if(confirm('Effacer la référence ?')){DB.biens.find(x=>x.id===bienId).edlRef=null;save();render()}">🗑 Effacer</button></div>`;
+ r.sections.forEach(s=>{h+=`<div class="card"><b>${s.nom}</b><div class="doc" style="white-space:pre-wrap;font-size:12px">${s.lignes.join("\n")}</div></div>`});
+ return h;}
+function edlRefEditHtml(){
+ const b=DB.biens.find(x=>x.id===bienId),r=b.edlRef;
+ const txt=r?r.sections.map(s=>s.nom+"\n"+s.lignes.join("\n")).join("\n\n"):"";
+ return `<button class="ret" onclick="go('bien')">← ${b.nom}</button>
+ <div class="card"><b>✎ EDL entrant de référence</b>
+ <div style="font-size:12px;color:var(--gris)">Une ligne par élément, dans l'ordre de la visite. Une ligne vide sépare deux pièces ; la première ligne de chaque bloc est le nom de la pièce.</div>
+ <textarea id="refTxt" rows="14">${txt.replace(/</g,"&lt;")}</textarea>
+ <button class="btn g grand" onclick="saveRefTxt()">💾 Enregistrer le déroulé</button></div>`;}
+function saveRefTxt(){
+ const t=document.getElementById("refTxt").value;
+ const secs=t.split(/\n\s*\n/).map(x=>x.split("\n").map(l=>l.trim()).filter(Boolean)).filter(a=>a.length);
+ if(!secs.length){toast("Déroulé vide");return;}
+ const b=DB.biens.find(x=>x.id===bienId);
+ b.edlRef={date:prompt("Date de l'EDL entrant ? (optionnel)",(b.edlRef&&b.edlRef.date)||"")||"",sections:secs.map(a=>({nom:a[0],lignes:a.slice(1)}))};
+ save();view="edlref";render();}
 function initSig(){const c=document.getElementById("sc"),x=c.getContext("2d");x.clearRect(0,0,c.width,c.height);
  x.lineWidth=2;x.lineCap="round";x.strokeStyle="#1e293b";let on=false;
  const pos=e=>{const r=c.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
@@ -429,6 +458,8 @@ function render(){
  else if(view==="edldoc")h+=edlDocHtml();
  else if(view==="edlliste")h+=edlListeHtml();
  else if(view==="edlvoir")h+=edlVoirHtml();
+ else if(view==="edlref")h+=edlRefHtml();
+ else if(view==="edlrefedit")h+=edlRefEditHtml();
  else if(view==="admin")h+=adminHtml();
  h+=`</main>`;$().innerHTML=h;
  if(view==="edl"&&document.getElementById("sc"))initSig();}
