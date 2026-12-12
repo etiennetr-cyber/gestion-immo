@@ -4,7 +4,7 @@
   "name_prefix": "immo",
   "editor": "etiennetr-cyber",
   "developer": { "name": "etiennetr-cyber", "url": "https://github.com/etiennetr-cyber" },
-  "version": "0.4.3",
+  "version": "0.4.4",
   "license": "MIT",
   "category": "housing",
   "langs": ["fr"],

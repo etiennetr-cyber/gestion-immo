@@ -48,7 +48,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.4.3";
+const VERSION="0.4.4";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -102,7 +102,7 @@ function decoCozy(){OA=null;localStorage.removeItem("immo_oauth");COZY=INJ;}
 
 const CLE="immo_gestion_locative";
 const RUBRIQUES=["Assurance","Entretien / réparations","Travaux d'amélioration","Frais de gestion","Intérêts d'emprunt","Taxe foncière / TEOM","Provisions / appels de fonds syndic","Charges non récupérées","Non déductible / usage perso","Divers"];
-const MAGASINS=[["Mr Bricolage","MB"],["Leroy Merlin","LM"],["IKEA","IK"],["Castorama","CA"],["Brico Dépôt","BD"]];
+const MAGASINS=[["Mr Bricolage","#f2662b"],["Leroy Merlin","#78be20"],["IKEA","#0058a3"],["Castorama","#ff7900"],["Brico Dépôt","#003da5"],["Carrefour","#004e9e"],["Boulanger","#e2001a"],["BUT","#d52b1e"]];
 const PIECES=["Cuisine","Salon","Chambre","Salle de bain","WC","Entrée / Extérieur"];
 function seed(){
  const b=[["d1","Logement 1","—","À définir","",null,null,null,null,null]];
@@ -209,7 +209,7 @@ function formDepHtml(){
  return `<button class="ret" onclick="go('accueil')">← Accueil</button>
  <div class="card"><b>Nouvelle dépense</b>
   <h3>Magasin habituel</h3><div class="grid">
-  ${MAGASINS.map(m=>`<button class="pastille" style="background:${formDep.fournisseur===m[0]?"var(--bleu)":"#334155"}" onclick='vueDepMag(${JSON.stringify(m)})'><span class="ico">🛒</span>${m[1]}</button>`).join("")}</div>
+  ${MAGASINS.map(m=>`<button class="pastille" style="background:${m[1]}" onclick='vueDepMag(${JSON.stringify(m)})'><span class="ico">🛒</span>${m[0]}${formDep.fournisseur===m[0]?" ✓":""}</button>`).join("")}</div>
   <label>Logement</label><select onchange="formDep.bien=this.value">
   <option value="">— choisir —</option>${DB.biens.map(b=>`<option value="${b.id}" ${formDep.bien===b.id?"selected":""}>${b.nom}</option>`).join("")}</select>
   <label>Rubrique fiscale (2042/2044/2072)</label>
