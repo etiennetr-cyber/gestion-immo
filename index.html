@@ -187,6 +187,23 @@ function editSyndic(id){
  const adresse=prompt("Adresse ?",s.adresse||"")||"";
  b.syndic=nom?{nom,contact,tel,mail,adresse}:null;
  save();render();}
+let mvF={type:"tous",an:"toutes",rub:"toutes"};
+function mvHtml(bid){
+ const deps=DB.depenses.filter(d=>d.bien===bid),recs=DB.recettes.filter(r=>r.bien===bid);
+ const mv=[...deps.map(d=>({date:d.date,lib:(d.fournisseur||d.desc||"").slice(0,34),rub:d.rubrique||"",m:-d.montant})),...recs.map(r=>({date:r.date,lib:(r.loc||r.desc||"Loyer").slice(0,34),rub:"",m:r.montant}))];
+ const annees=[...new Set(mv.map(x=>(x.date||"").slice(0,4)))].filter(Boolean).sort().reverse();
+ const filt=mv.filter(x=>(mvF.type==="tous"||(mvF.type==="dep"?x.m<0:x.m>0))&&(mvF.an==="toutes"||(x.date||"").slice(0,4)===mvF.an)&&(mvF.rub==="toutes"||x.rub===mvF.rub));
+ filt.sort((a,c)=>(c.date||"").localeCompare(a.date||""));
+ const tot=filt.reduce((s,x)=>s+x.m,0);
+ const opt=(v,l,cur)=>'<option value="'+v+'"'+(v===cur?' selected':'')+'>'+l+'</option>';
+ return `<div class="card"><b>Mouvements du logement</b>
+ <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">
+ <select style="width:auto;margin:0" onchange="mvF.type=this.value;render()">${opt("tous","Tous",mvF.type)}${opt("dep","Dépenses",mvF.type)}${opt("rec","Recettes",mvF.type)}</select>
+ <select style="width:auto;margin:0" onchange="mvF.an=this.value;render()">${opt("toutes","Toutes années",mvF.an)}${annees.map(a=>opt(a,a,mvF.an)).join("")}</select>
+ <select style="width:auto;margin:0" onchange="mvF.rub=this.value;render()">${opt("toutes","Toutes rubriques",mvF.rub)}${RUBRIQUES.map(q=>opt(q,q,mvF.rub)).join("")}</select></div>
+ <div class="kv"><span>${filt.length} opération(s) — solde filtré</span><span class="${tot>=0?'pos':'neg'}">${tot>=0?"+":""}${eur(tot)}</span></div>
+ ${filt.length?filt.slice(0,100).map(x=>`<div class="kv"><span>${fmtD(x.date)} ${x.lib}${x.rub&&mvF.rub==="toutes"?' <span class="pill b" style="font-size:9px">'+x.rub.slice(0,22)+'</span>':""}</span><span class="${x.m<0?'neg':'pos'}">${x.m<0?"−":"+"}${eur(Math.abs(x.m))}</span></div>`).join(""):"<div class='kv'><span>Aucune opération</span><span></span></div>"}
+ ${filt.length>100?`<div class="kv"><span>… ${filt.length-100} de plus (affinez les filtres)</span><span></span></div>`:""}</div>`;}
 function ficheBien(){
  const b=DB.biens.find(x=>x.id===bienId),an=new Date().getFullYear(),bal=balance(bienId,an);
  const deps=DB.depenses.filter(d=>d.bien===bienId).slice(-8).reverse();
@@ -221,8 +238,7 @@ function ficheBien(){
   <button class="btn" style="background:#7c3aed" onclick="vueEDL('${bienId}','entrant')">📷 EDL entrant</button>
   <button class="btn" style="background:#7c3aed" onclick="vueEDL('${bienId}','sortant')">📷 EDL sortant</button>
   ${DB.edls.some(e=>e.bien===bienId)?`<button class="btn gr" onclick="view='edlliste';render()">📂 EDL enregistrés (${DB.edls.filter(e=>e.bien===bienId).length})</button>`:""}</div>
- <div class="card"><b>Dernières dépenses</b>${deps.length?deps.map(d=>`<div class="kv"><span>${fmtD(d.date)} ${(d.fournisseur||d.desc||"").slice(0,30)}</span><span class="neg">−${eur(d.montant)}</span></div>`).join(""):"<div class='kv'><span>Aucune</span><span></span></div>"}</div>
- ${recs.length?`<div class="card"><b>Derniers loyers encaissés</b>${recs.map(r=>`<div class="kv"><span>${fmtD(r.date)} ${r.loc||""}</span><span class="pos">+${eur(r.montant)}</span></div>`).join("")}</div>`:""}`;}
+ ${mvHtml(bienId)}`;}
 
 let formDep={};
 function vueDep(bid){view="dep";formDep={bien:bid||"",date:new Date().toISOString().slice(0,10),rubrique:"Entretien / réparations"};render();}
