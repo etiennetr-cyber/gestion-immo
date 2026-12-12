@@ -48,7 +48,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.4.4";
+const VERSION="0.5.0";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -239,6 +239,7 @@ au titre du loyer et des charges du mois de ${q.mois}, et lui en donne quittance
 sous réserve de tous mes droits.
 
 Quittance établie le ${d}. Signée électroniquement par le bailleur.</div>
+ <button class="btn" onclick="docWordQuit()">📄 Word</button>
  <a class="btn" href="mailto:">✉️ Envoyer par mail au locataire</a>
  <button class="btn gr" onclick="go('accueil')">Terminer</button></div>`;}
 
@@ -323,6 +324,7 @@ Constaté en présence des parties, pièce par pièce, avec photographies annex�
  ${e.pieces.map(p=>`<div class="card"><b>${p.nom}</b><div class="kv"><span>Observations</span><span style="font-weight:400">${p.obs||"—"}</span></div>
  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${p.photos.map(ph=>`<img class="ph" src="${ph}">`).join("")}</div></div>`).join("")}
  ${e.sig?`<div class="card"><b>Signature du locataire</b><div style="font-size:11px;color:var(--gris)">Horodatée ${new Date(e.horodatage).toLocaleString("fr-FR")}</div><img src="${e.sig}" style="height:90px;background:#fff;border:1px solid var(--bord);border-radius:8px"></div>`:""}
+ <button class="btn grand" onclick="docWordEDL()">📄 Word (photos et signature incluses)</button>
  <button class="btn grand" onclick="window.print()">🖨️ Imprimer / Enregistrer en PDF</button></div>`;}
 function edlListeHtml(){
  const l=DB.edls.filter(e=>e.bien===bienId);
@@ -368,6 +370,19 @@ function adminHtml(){
  <div class="card"><b>☁️ Synchronisation Cozy</b>
   ${INJ?'<div style="font-size:12px">App installée via le store Cozy ✓ synchronisation native</div>':OA?`<div class="kv"><span>Connecté à</span><span style="font-weight:400">${OA.domain}</span></div><button class="btn r" onclick="decoCozy();location.reload()">Se déconnecter</button>`:`<div style="font-size:12px;color:var(--gris)">Mode local (données dans ce navigateur). Connectez votre Cozy pour synchroniser tous vos appareils.</div><button class="btn" onclick="connectCozy()">☁️ Se connecter à mon Cozy</button>`}</div>
  <div class="card"><b>🚧 Prochaines briques</b><div style="font-size:12px;line-height:1.8">Publication registre Cozy · Génération PDF/DOCX · Imports PDF/Word · Agenda Google/Apple · IRL INSEE · Module syndics · Archivage Twake Drive</div></div></div></div>`;}
+function docWord(nom,corps){
+ const a=document.createElement("a");
+ a.href=URL.createObjectURL(new Blob(["\ufeff<html><head><meta charset='UTF-8'></head><body style='font-family:Calibri,Arial,sans-serif'>"+corps+"</body></html>"],{type:"application/msword"}));
+ a.download=nom.replace(/[^\w\-]+/g,"_")+".doc";a.click();}
+function docWordQuit(){
+ const q=DB.quittances[DB.quittances.length-1],b=DB.biens.find(x=>x.id===q.bien);
+ docWord("Quittance_"+String(q.num).padStart(4,"0"),"<h3>Quittance de loyer n°"+String(q.num).padStart(4,"0")+"</h3><p>Je soussigné, "+(DB.proprio||"le bailleur")+", propriétaire du logement situé "+(b.adresse||"—")+" ("+b.nom+"),<br>déclare avoir reçu de "+(q.loc||"—")+" la somme de "+eur(q.montant)+" (montant total),<br>au titre du loyer et des charges du mois de "+q.mois+", et lui en donne quittance,<br>sous réserve de tous mes droits.</p><p>Quittance établie le "+new Date().toLocaleDateString("fr-FR")+".</p>");}
+function docWordEDL(){
+ const e=edl,b=DB.biens.find(x=>x.id===e.bien);
+ let h="<h3>État des lieux "+e.type+" — "+b.nom+"</h3><p><b>Adresse :</b> "+(b.adresse||"—")+"<br><b>Locataire :</b> "+(e.loc||"—")+"<br><b>Bailleur :</b> "+(DB.proprio||"—")+"<br><b>Date :</b> "+fmtD(e.date)+" — "+new Date(e.horodatage).toLocaleString("fr-FR")+"</p>";
+ (e.pieces||[]).forEach(p=>{h+="<h4>"+p.nom+"</h4><p>"+(p.obs||"—")+"</p>"+p.photos.map(x=>'<img src="'+x+'" style="max-width:300px">').join("")});
+ if(e.sig)h+="<h4>Signature du locataire</h4><img src='"+e.sig+"' style='max-width:200px'>";
+ docWord("EDL_"+e.type+"_"+b.nom,h);}
 function exporter(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(DB,null,1)],{type:"application/json"}));a.download="base-gestion-immo.json";a.click();}
 function importer(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=e=>{try{DB=JSON.parse(e.target.result);if(!DB.edls)DB.edls=[];save();render();}catch(x){toast("Fichier invalide")}};r.readAsText(f);}
 
