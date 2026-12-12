@@ -48,7 +48,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.5.0";
+const VERSION="0.5.1";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -165,6 +165,24 @@ function accueil(){
 function balance(id,an){const r=DB.recettes.filter(x=>x.bien===id&&x.annee===an).reduce((s,x)=>s+x.montant,0);
  const d=DB.depenses.filter(x=>x.bien===id&&x.annee===an).reduce((s,x)=>s+x.montant,0);return{r,d,n:r-d};}
 function voirBien(id){bienId=id;view="bien";render();}
+function syndicCard(b){
+ if(!b.syndic)return `<div class="card"><b>🏢 Syndic</b><div style="font-size:12px;color:var(--gris)">Aucun syndic enregistré</div><button class="btn" onclick="editSyndic('${b.id}')">＋ Ajouter le syndic</button></div>`;
+ const s=b.syndic;
+ return `<div class="card" style="background:#f0fdf4"><b>🏢 ${s.nom}</b> — syndic
+  ${s.contact?`<div class="kv"><span>Contact</span><span style="font-weight:400">${s.contact}</span></div>`:""}
+  ${s.adresse?`<div class="kv"><span>Adresse</span><span style="font-weight:400;font-size:11px">${s.adresse}</span></div>`:""}
+  ${s.tel?`<a class="btn g" href="tel:${s.tel.replace(/\s/g,"")}">📞 ${s.tel}</a>`:""}
+  ${s.mail?`<a class="btn" href="mailto:${s.mail}">✉️ Mailer le syndic</a>`:""}
+  <button class="btn gr" onclick="editSyndic('${b.id}')">✎ Modifier</button></div>`;}
+function editSyndic(id){
+ const b=DB.biens.find(x=>x.id===id),s=b.syndic||{};
+ const nom=prompt("Nom du syndic ?",s.nom||"");if(nom===null)return;
+ const contact=prompt("Personne de contact ?",s.contact||"")||"";
+ const tel=prompt("Téléphone ?",s.tel||"")||"";
+ const mail=prompt("Email ?",s.mail||"")||"";
+ const adresse=prompt("Adresse ?",s.adresse||"")||"";
+ b.syndic=nom?{nom,contact,tel,mail,adresse}:null;
+ save();render();}
 function ficheBien(){
  const b=DB.biens.find(x=>x.id===bienId),an=new Date().getFullYear(),bal=balance(bienId,an);
  const deps=DB.depenses.filter(d=>d.bien===bienId).slice(-8).reverse();
@@ -185,9 +203,12 @@ function ficheBien(){
   <a class="btn g" href="tel:${g.tel.replace(/\s/g,"")}">📞 ${g.tel}</a>
   <a class="btn" href="mailto:${g.mail}">✉️ Mailer la gérance</a></div>`})():""}
  ${notes.map(n=>`<div class="card" style="background:#fffbeb"><b>📝 Note</b><div style="font-size:12px">${n.txt}</div></div>`).join("")}
- ${b.loc?`<div class="card"><b>${b.loc}</b> — locataire<div style="font-size:12px;color:var(--gris)">Bail ${b.bail||"—"} · ${b.meuble?"meublé":"vide"}</div>
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px">
+ ${syndicCard(b)}
+ ${b.loc?`<div class="card" style="background:#eff6ff"><b>${b.loc}</b> — locataire<div style="font-size:12px;color:var(--gris)">Bail ${b.bail||"—"} · ${b.meuble?"meublé":"vide"}</div>
   <a class="btn g" href="tel:${(loc&&loc.tel||"").replace(/\s/g,"")}">📞 Appeler</a>
-  <a class="btn" href="mailto:${loc&&loc.mail||""}">✉️ Mailer</a></div>`:""}
+  <a class="btn" href="mailto:${loc&&loc.mail||""}">✉️ Mailer</a></div>`:`<div class="card"><b>👤 Locataire</b><div style="font-size:12px;color:var(--gris)">Aucun locataire (${b.statut})</div></div>`}
+ </div>
  <div class="card"><b>Actions</b><br/>
   <button class="btn o" onclick="vueDep('${bienId}')">➖ Dépense ici</button>
   <button class="btn g" onclick="vueRec('${bienId}')">➕ Recette ici</button>
