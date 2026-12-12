@@ -316,6 +316,9 @@ function formDepHtml(){
  <div class="card"><b>Nouvelle dépense</b>
   <h3>Magasin habituel</h3><div class="grid">
   ${MAGASINS.map(m=>`<button class="pastille" style="background:${m[1]}" onclick='vueDepMag(${JSON.stringify(m)})'><span class="ico">🛒</span>${m[0]}${formDep.fournisseur===m[0]?" ✓":""}</button>`).join("")}</div>
+  <h3>Autre fournisseur</h3>
+  <input list="fourList" value="${(formDep.fournisseur||"").replace(/"/g,"&quot;")}" onchange="formDep.fournisseur=this.value" placeholder="Tapez ou choisissez — mémorisé pour la prochaine fois">
+  <datalist id="fourList">${[...new Set(DB.depenses.map(d=>d.fournisseur).filter(Boolean))].sort().map(f=>`<option value="${f.replace(/"/g,"&quot;")}">`).join("")}</datalist>
   <label>Logement</label><select onchange="formDep.bien=this.value">
   <option value="">— choisir —</option>${DB.biens.map(b=>`<option value="${b.id}" ${formDep.bien===b.id?"selected":""}>${b.nom}</option>`).join("")}</select>
   <label>Date</label>
