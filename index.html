@@ -48,7 +48,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.4.2";
+const VERSION="0.4.3";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -111,6 +111,9 @@ function seed(){
  depenses:[],recettes:[],locataires:[],locations:[],
  travaux:[],edls:[],quittances:[],gerances:[],notes:[]};}
 let DB=seed();
+let user=null,view="accueil",bienId=null,pin="";
+const $=h=>document.getElementById("app");
+const eur=n=>n.toLocaleString("fr-FR",{style:"currency",currency:"EUR"});
 (async function init(){
  const qp=new URLSearchParams(location.search);
  if(qp.get("state")==="immo"&&qp.get("code")){try{await oauthCode(qp.get("code"))}catch(e){toast("Connexion Cozy échouée")}}
@@ -131,9 +134,6 @@ function save(){
  try{localStorage.setItem(CLE,JSON.stringify(DB));}catch(e){}
  toast("Enregistré ✓");
  if(COZY)planSync();}
-let user=null,view="accueil",bienId=null,pin="";
-const $=h=>document.getElementById("app");
-const eur=n=>n.toLocaleString("fr-FR",{style:"currency",currency:"EUR"});
 function toast(m){const t=document.getElementById("toast");t.textContent=m;t.style.display="block";setTimeout(()=>t.style.display="none",2200);}
 function fmtD(s){return new Date(s).toLocaleDateString("fr-FR");}
 
