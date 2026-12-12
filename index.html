@@ -526,8 +526,27 @@ function docWordEDL(){
  (e.pieces||[]).forEach(p=>{h+="<h4>"+p.nom+"</h4><p>"+(p.obs||"—")+"</p>"+p.photos.map(x=>'<img src="'+x+'" style="max-width:300px">').join("")});
  if(e.sig)h+="<h4>Signature du locataire</h4><img src='"+e.sig+"' style='max-width:200px'>";
  docWord("EDL_"+e.type+"_"+b.nom,h);}
-function exporter(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(DB,null,1)],{type:"application/json"}));a.download="base-gestion-immo.json";a.click();}
-function importer(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=e=>{try{DB=JSON.parse(e.target.result);if(!DB.edls)DB.edls=[];save();render();}catch(x){toast("Fichier invalide")}};r.readAsText(f);}
+let pendingImport=null;
+function bilanHtml(db){
+ const by=db.biens||[],edlRef=by.filter(b=>b.edlRef).map(b=>b.nom+" ("+(b.edlRef.date||"sans date")+", "+(b.edlRef.sections||[]).length+" sections)");
+ return '<div class="kv"><span>Biens</span><span>'+by.length+'</span></div>'
+ +'<div class="kv"><span>Dépenses</span><span>'+(db.depenses||[]).length+'</span></div>'
+ +'<div class="kv"><span>Recettes</span><span>'+(db.recettes||[]).length+'</span></div>'
+ +'<div class="kv"><span>Quittances</span><span>'+(db.quittances||[]).length+'</span></div>'
+ +'<div class="kv"><span>Locataires</span><span>'+(db.locataires||[]).length+'</span></div>'
+ +'<div class="kv"><span>Travaux</span><span>'+(db.travaux||[]).length+'</span></div>'
+ +'<div class="kv"><span>EDL réalisés</span><span>'+(db.edls||[]).length+'</span></div>'
+ +'<div class="kv"><span>Notes</span><span>'+(db.notes||[]).length+'</span></div>'
+ +'<div class="kv"><span>Déroulés EDL de référence</span><span>'+edlRef.length+" / "+by.length+'</span></div>'
+ +(edlRef.length?'<div style="font-size:11px;color:var(--gris);margin:4px 0">'+edlRef.map(x=>"📖 "+esc(x)).join("<br>")+'</div>':"")
+ +'<div class="kv"><span>Taille du JSON</span><span>'+(Math.round(JSON.stringify(db).length/102.4)/10)+' Ko</span></div>';}
+function exporter(){openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">📤 Export de la base</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div><div style="font-size:12px;color:var(--gris);margin:6px 0">Contenu qui sera exporté :</div>'+bilanHtml(DB)+'<button class="btn g grand" onclick="doExport()">💾 Télécharger le fichier JSON</button>');}
+function doExport(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(DB,null,1)],{type:"application/json"}));a.download="base-gestion-immo.json";a.click();toast("Fichier téléchargé ✓");closeModal();}
+function importer(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=e=>{let j;try{j=JSON.parse(e.target.result);}catch(x){toast("Fichier invalide : JSON illisible");return;}
+ if(!j||!Array.isArray(j.biens)||!Array.isArray(j.depenses)){toast("Structure inattendue : pas une base de l\'appli");return;}
+ pendingImport=j;
+ openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">📥 Aperçu avant import</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div><div style="font-size:12px;color:var(--gris);margin:6px 0">Contenu du fichier '+esc(f.name)+' ('+Math.round(f.size/1024)+' Ko) :</div>'+bilanHtml(j)+'<div style="background:#fffbeb;border-radius:10px;padding:10px;font-size:12px;margin:8px 0">⚠️ L\'import va <b>remplacer entièrement</b> la base actuelle.</div><button class="btn g grand" onclick="doImport()">✅ Importer et remplacer la base</button>');};r.readAsText(f);}
+function doImport(){if(!pendingImport)return;DB=pendingImport;if(!DB.edls)DB.edls=[];if(!DB.locataires)DB.locataires=[];pendingImport=null;save();closeModal();view="accueil";render();toast("Base importée ✓");}
 
 function pinScreen(){
  return `<div class="pin"><b style="font-size:20px">🔐 Gestion Immo</b><div style="font-size:12px;color:var(--gris)">Entrez votre code à 4 chiffres</div>
