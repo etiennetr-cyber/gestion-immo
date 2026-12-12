@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Gestion Immo</title>
-{{.IconPath}}
+<link rel="icon" href="{{.IconPath}}" />
 <style>
 :root{--bleu:#2563eb;--vert:#16a34a;--rouge:#dc2626;--orange:#ea580c;--gris:#64748b;--fond:#f1f5f9;--carte:#fff;--bord:#e2e8f0;--encre:#1e293b}
 *{box-sizing:border-box;margin:0;font-family:system-ui,sans-serif;color:var(--encre)}
@@ -48,7 +48,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.4.1";
+const VERSION="0.4.2";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
