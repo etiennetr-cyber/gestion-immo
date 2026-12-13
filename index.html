@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.11.1";
+const VERSION="0.11.2";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -319,8 +319,9 @@ function ficheBien(){
  const notes=DB.notes.filter(n=>n.bien===bienId);
  return `<button class="ret" onclick="go('accueil')">←</button>
  ${alerteHtml(bienId)}
- <div class="card"><b>${b.nom}</b> <span class="pill ${b.statut==="Loué"?"ok":b.statut==="Travaux"?"w":"b"}">${b.statut}</span>
+ <div class="card"><b>${b.nom}</b> <span class="pill ${b.statut==="Loué"?"ok":b.statut==="Travaux"?"w":"b"}">${b.statut}</span> <button class="btn" style="padding:5px 10px;margin:0" onclick="bienModal('${bienId}')">⚙️ Paramètres</button>
   <div class="kv"><span>Adresse</span><span>${b.adresse||"—"}</span></div>
+  <div class="kv"><span>Régime fiscal</span><span>${(REGIMES.find(g=>g[0]===regimeOf(b))||[])[1]||"—"}</span></div>
   ${b.loyer?`<div class="kv"><span>Loyer + charges</span><span>${eur(b.loyer+(b.charges||0))} CC</span></div>`:""}
   <div class="kv"><span>Balance ${an}</span><span class="${bal.n>=0?"pos":"neg"}">${eur(bal.n)}</span></div>
   <div class="kv"><span>Recettes / Dépenses ${an}</span><span>${eur(bal.r)} / ${eur(bal.d)}</span></div>
@@ -803,7 +804,7 @@ function adminHtml(){
  const AN=d=>d.annee||+(d.date||"0").slice(0,4);
  const rbs=[...new Set(DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique).map(d=>d.rubrique))].sort();
  const allRubs=[...RUBRIQUES,...rbs.filter(r=>!RUBRIQUES.includes(r))];
- const bImp=DB.biens.filter(b=>b.statut!=="Usage perso"&&(impDecl==="bic"?!!b.meuble:!b.meuble));
+ const bImp=DB.biens.filter(b=>{const rg=regimeOf(b);return impDecl==="foncier"?rg==="nu":impDecl==="bic"?rg==="meuble":rg==="sci";});
  const tbl=DB.biens.map(b=>{const bal=balance(b.id,anneeImpots),nd=DB.depenses.filter(d=>d.bien===b.id).length;
  return `<tr><td>${b.nom}</td><td><span class="pill ${b.statut==="Loué"?"ok":b.statut==="Travaux"?"w":"b"}">${b.statut}</span></td>
  <td>${b.loyer?eur(b.loyer+(b.charges||0)):"—"}</td><td class="${bal.n>=0?"pos":"neg"}">${eur(bal.n)}</td><td>${nd}</td></tr>`}).join("");
@@ -811,8 +812,8 @@ function adminHtml(){
  <div style="display:flex;gap:18px;flex-wrap:wrap"><div style="flex:2;min-width:340px">
  <div class="card"><b>📊 Vue d'ensemble ${anneeImpots}</b><table><tr><th>Logement</th><th>Statut</th><th>Loyer CC</th><th>Balance</th><th>Dép.</th></tr>${tbl}</table></div>
  <div class="card"><b>🧾 Impôts ${anneeImpots} — déclarations</b>
- <select style="width:auto;margin:6px 0" onchange="impDecl=this.value;render()"><option value="foncier" ${impDecl==="foncier"?"selected":""}>📍 2044 — Revenus fonciers (locations nues)</option><option value="bic" ${impDecl==="bic"?"selected":""}>🏠 2031 / 2042-C-PRO — BIC (locations meublées)</option></select>
- <div style="font-size:11px;color:var(--gris);margin:2px 0 6px">${impDecl==="foncier"?"Locations nues : revenus fonciers, régime réel (2044).":"Locations meublées : LMNP — liasse 2031 + report 2042-C-PRO (ou micro-BIC 2042 si recettes ≤ 77 000 €)."}</div>
+ <select style="width:auto;margin:6px 0" onchange="impDecl=this.value;render()"><option value="foncier" ${impDecl==="foncier"?"selected":""}>📍 2044 — Revenus fonciers (locations nues)</option><option value="bic" ${impDecl==="bic"?"selected":""}>🏠 2031 / 2042-C-PRO — BIC (locations meublées)</option><option value="sci" ${impDecl==="sci"?"selected":""}>🏢 2072 — SCI</option></select>
+ <div style="font-size:11px;color:var(--gris);margin:2px 0 6px">${impDecl==="foncier"?"Locations nues : revenus fonciers, régime réel (2044).":impDecl==="bic"?"Locations meublées : LMNP — liasse 2031 + report 2042-C-PRO (ou micro-BIC 2042 si recettes ≤ 77 000 €).":"Biens en SCI : liasse 2072-S / 2072-SD (résultat fiscal), à reporter sur la 2065 — les dépenses suivent la comptabilité de la société."}</div>
  ${allRubs.map(r=>{const t=DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique===r&&bImp.some(b=>b.id===d.bien)).reduce((s,d)=>s+d.montant,0);
   return `<div class="kv" style="${t?"":"opacity:.62"}"><span>${esc(r)}<div style="font-size:10px;color:var(--gris);font-weight:400">${esc(RUBLEGAL[r]||"rubrique libre — à ventiler avant déclaration")}</div></span><span>${t?eur(t):"<i style='color:var(--gris)'>— données non saisies</i>"}</span></div>`}).join("")}
  <div style="display:flex;gap:10px;align-items:center;margin:8px 0"><button class="btn" onclick="anneeImpots--;render()">◀</button><b>${anneeImpots}</b><button class="btn" onclick="anneeImpots++;render()">▶</button><span style="font-size:11px;color:var(--gris)">Totaux par appartement × rubrique, prêts à saisir</span></div>
@@ -942,6 +943,22 @@ function mdlImport(inp){const f=inp.files&&inp.files[0];if(!f)return;const fr=ne
   save();render();toast(n+" modèle(s) importé(s) ✓");}catch(err){toast("Fichier JSON invalide");}};
  fr.readAsText(f);}
 
+const REGIMES=[["nu","Location nue — 2044"],["meuble","Location meublée — BIC"],["perso","Usage perso (non déclaré)"],["sci","SCI — 2072"]];
+function regimeOf(b){return b.regime||(b.meuble?"meuble":(b.statut==="Usage perso"?"perso":"nu"));}
+function bienModal(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>⚙️ Paramètres du logement</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
+ +fld("Nom du logement",b.nom,"bf_nom")+fld("Adresse",b.adresse,"bf_ad")
+ +'<label>Statut</label><select id="bf_st">'+["Loué","À louer","Travaux","Usage perso","Copro"].map(s=>'<option'+(b.statut===s?" selected":"")+'>'+s+'</option>').join("")+'</select>'
+ +'<label>Régime fiscal</label><select id="bf_rg">'+REGIMES.map(g=>'<option value="'+g[0]+'"'+(regimeOf(b)===g[0]?" selected":"")+'>'+g[1]+'</option>').join("")+'</select>'
+ +fld("Loyer principal HC (€)",b.loyer,"bf_loy","number")+fld("Provisions charges (€)",b.charges,"bf_ch","number")
+ +'<button class="btn g grand" onclick="bienSave(\''+bid+'\')">💾 Enregistrer</button>');}
+function bienSave(bid){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ if(v("bf_nom"))b.nom=v("bf_nom");b.adresse=v("bf_ad");
+ const st=v("bf_st");if(st)b.statut=st;
+ const rg=v("bf_rg");if(rg)b.regime=rg;b.meuble=(rg==="meuble");
+ const lo=parseFloat(v("bf_loy").replace(",","."));if(!isNaN(lo))b.loyer=lo;
+ const ch=parseFloat(v("bf_ch").replace(",","."));if(!isNaN(ch))b.charges=ch;
+ save();closeModal();render();}
 function diagHtml(bid){const bn=DB.biens.find(x=>x.id===bid);if(!bn)return"";
  const dg=bn.diagnostics||[];
  if(!dg.length)return "<div class='card'><b>🩺 Diagnostics</b><div style='font-size:12px;color:var(--gris)'>Aucun diagnostic enregistré pour ce bien.</div></div>";
