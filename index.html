@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.11.4";
+const VERSION="0.11.5";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -1047,15 +1047,17 @@ function demoData(){
  const recMois=[["d1","MARTIN Léa",555,["2026-03-05","mars 2026"],["2026-04-05","avril 2026"],["2026-05-05","mai 2026"],["2026-06-05","juin 2026"],["2026-07-05","juillet 2026"],["2026-08-05","août 2026"],["2026-09-05","septembre 2026"],["2026-10-05","octobre 2026"],["2026-11-05","novembre 2026"],["2026-12-05","décembre 2026"]],["d2","DUPUIS Hugo",435,["2026-06-15","juin 2026"],["2026-07-15","juillet 2026"],["2026-08-15","août 2026"],["2026-09-15","septembre 2026"],["2026-10-15","octobre 2026"],["2026-11-15","novembre 2026"]]];
  const recettes=[],quittances=[];let num=1;
  recMois.forEach(b=>b.slice(3).forEach(mo=>{recettes.push({bien:b[0],loc:b[1],montant:b[2],date:mo[0],annee:+mo[0].slice(0,4),mois:mo[1]});quittances.push({num:num++,bien:b[0],loc:b[1],mois:mo[1],montant:b[2],date:mo[0]});}));
+ recettes.push({bien:"d2",loc:"DUPUIS Hugo",montant:410,date:"2025-06-15",annee:2025,rub:"Dépôt de garantie (encaissement)"});
+ recettes.push({bien:"d1",loc:"MARTIN Léa",montant:380,date:"2026-09-20",annee:2026,rub:"Indemnité assurance"});
  return {version:VERSION,users:[{nom:"Démonstration",pin:"1234",appareil:"—"}],
-  biens:[{id:"d1",nom:"T2 Lilas — 12 rue des Lilas, Toulon",statut:"Loué",loyer:520,charges:35,bail:"2024-03-01",loc:"MARTIN Léa",syndic:{nom:"Syndic Fictif",contact:"Mme Exemple",tel:"04 94 11 22 33",mail:"syndic@example.fr",adresse:"Toulon"},edlRef:{date:"01/03/2024",sections:[{nom:"SÉJOUR",lignes:["Volets bois BE","Peinture EN","Placard avec tringle"]},{nom:"SALLE D’EAU",lignes:["Joints refaits 01/2024","Miroir EN"]},{nom:"CUISINE",lignes:["Plaque 4 feux EN","Hotte à dépoussiérer"]}]}},
-   {id:"d2",nom:"Studio Verger — 5 impasse du Verger",statut:"Loué",loyer:410,charges:25,bail:"2025-06-15",loc:"DUPUIS Hugo"},
-   {id:"d3",nom:"Local Atelier — 3 rue des Artisans",statut:"À louer",loyer:0,charges:0}],
+  biens:[{id:"d1",nom:"T2 Lilas — 12 rue des Lilas, Toulon",statut:"Loué",loyer:520,charges:35,bail:"2024-03-01",loc:"MARTIN Léa",regime:"nu",adresse:"12 rue des Lilas, Toulon",syndic:{nom:"Syndic Fictif",contact:"Mme Exemple",tel:"04 94 11 22 33",mail:"syndic@example.fr",adresse:"Toulon"},edlRef:{date:"01/03/2024",sections:[{nom:"SÉJOUR",lignes:["Volets bois BE","Peinture EN","Placard avec tringle"]},{nom:"SALLE D’EAU",lignes:["Joints refaits 01/2024","Miroir EN"]},{nom:"CUISINE",lignes:["Plaque 4 feux EN","Hotte à dépoussiérer"]}]},diagnostics:[{type:"DPE",numero:"DPE-2024-118",date:"2024-02-20",validite:"2028-02-20",resultat:"D — 421 kWh/m².an",diagnostiqueur:"Diag Exemple Sud"},{type:"Installation intérieure électricité",numero:"ELE-2021-77",date:"2021-05-12",validite:"2021-05-12",resultat:"Non conforme (2 anomalies de niveau 2)",diagnostiqueur:"Diag Exemple Sud",note:"À refaire avant toute nouvelle location"},{type:"Plomb (CREP)",numero:"CREP-2024-06",date:"2024-02-20",validite:"à confirmer",resultat:"Absence de plomb détectée",note:"Conformité à confirmer auprès du diagnostiqueur"}]},
+   {id:"d2",nom:"Studio Verger — 5 impasse du Verger",statut:"Loué",loyer:410,charges:25,bail:"2025-06-15",loc:"DUPUIS Hugo",regime:"meuble",adresse:"5 impasse du Verger, Toulon",diagnostics:[{type:"DPE",numero:"DPE-2025-203",date:"2025-04-02",validite:"2029-04-02",resultat:"C — 148 kWh/m².an",diagnostiqueur:"Diag Exemple Sud"},{type:"État des risques naturels (ERNMT)",date:"2025-04-02",validite:"2027-04-02",resultat:"Néant sur la commune fictive"}]},
+   {id:"d3",nom:"Local Atelier — 3 rue des Artisans",statut:"À louer",loyer:0,charges:0,regime:"nu",adresse:"3 rue des Artisans, Toulon",diagnostics:[{type:"Amiante (DTA)",date:"2019-08-30",validite:"à confirmer",resultat:"Néant",note:"DTA à actualiser avant mise en location"}]}],
   locataires:[{id:"dl1",nom:"MARTIN Léa",bienId:"d1",statut:"en place",tel:"06 12 34 56 78",mail:"lea.martin@example.fr",naissance:"1992-05-14",entree:"2024-03-01",garant:"—",assur:"2027-01-10",notes:"Locataire fictif de démonstration."},
    {id:"dl2",nom:"DUPUIS Hugo",bienId:"d2",statut:"en place",tel:"06 98 76 54 32",mail:"hugo.dupuis@example.fr",naissance:"1988-11-02",entree:"2025-06-15",garant:"—",assur:"2026-12-25",notes:"Locataire fictif de démonstration."}],
   depenses:dep,recettes:recettes,quittances:quittances,
-  travaux:[{titre:"Remplacement chauffe-eau",bien:"d1",etat:"realise",date:"2026-07-02"},{titre:"Peinture cage escalier",bien:"d3",etat:"planifie",date:"2026-12-20"}],
-  edls:[],notes:[],locations:[],modeles:[]};}
+  travaux:[{titre:"Remplacement chauffe-eau",bien:"d1",etat:"realise",date:"2026-07-02"},{titre:"Peinture cage escalier",bien:"d3",etat:"planifie",date:"2026-12-20"},{titre:"Remise aux normes électricité (diagnostic périmé)",bien:"d1",etat:"planifie",date:"2027-01-15"}],
+  releves:[{bien:"d1",compteur:"Eau froide",date:"2026-06-30",indice:1234},{bien:"d1",compteur:"Eau froide",date:"2026-12-01",indice:1281},{bien:"d2",compteur:"Électricité",date:"2026-06-30",indice:4502},{bien:"d2",compteur:"Électricité",date:"2026-12-01",indice:4712}],edls:[],notes:[],locations:[],modeles:[]};}
 function loadDemo(){if(!confirm("Charger la base de démonstration fictive ?\n\n⚠️ La base actuelle sera REMPLACÉE. Exportez-la avant si nécessaire (Réglages → Export JSON)."))return;
  DB=demoData();save();user=null;pin="";view="accueil";render();toast("Base de démonstration chargée — code PIN : 1234");}
 function pinScreen(){
