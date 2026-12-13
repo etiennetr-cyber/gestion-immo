@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.9.0";
+const VERSION="0.9.1";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -429,8 +429,8 @@ function impSave(bid){const v=id=>{const e=document.getElementById(id);return e?
  else toast("Document enregistré ✓");
  impPh=null;impNom="";save();closeModal();render();}
 function delDoc(bid,did){if(!confirm("Supprimer ce document de la base ? (l\u2019original sur ton ordinateur n\u2019est pas touché)"))return;DB.docs=(DB.docs||[]).filter(d=>d.id!==did);save();importModal(bid);}
-function kdTok(){return localStorage.getItem("kd_token")||"";}
-function kdSetTok(v){v?localStorage.setItem("kd_token",v):localStorage.removeItem("kd_token");}
+function kdTok(){return (localStorage.getItem("kd_token")||"").replace(/[^\x21-\x7E]/g,"").trim();}
+function kdSetTok(v){v=(v||"").replace(/[^\x21-\x7E]/g,"").trim();v?localStorage.setItem("kd_token",v):localStorage.removeItem("kd_token");}
 function kdCfg(){if(!DB.kd)DB.kd={did:"",dnom:"GestionImmo",auto:false};return DB.kd;}
 async function kdApi(path,opt){opt=opt||{};const h=Object.assign({Authorization:"Bearer "+kdTok()},opt.headers||{});
  const r=await fetch("https://api.infomaniak.com"+path,Object.assign({},opt,{headers:h}));
