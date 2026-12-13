@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.6.0";
+const VERSION="0.6.1";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -491,6 +491,8 @@ function edlVoirHtml(){const e=edlFull||DB.edls[edlVoir];if(!e)return "<div clas
 let anneeImpots=new Date().getFullYear();
 function vueAdmin(){view="admin";render();}
 function adminHtml(){
+ const AN=d=>d.annee||+(d.date||"0").slice(0,4);
+ const rbs=[...new Set(DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique).map(d=>d.rubrique))].sort();
  const tbl=DB.biens.map(b=>{const bal=balance(b.id,anneeImpots),nd=DB.depenses.filter(d=>d.bien===b.id).length;
  return `<tr><td>${b.nom}</td><td><span class="pill ${b.statut==="Loué"?"ok":b.statut==="Travaux"?"w":"b"}">${b.statut}</span></td>
  <td>${b.loyer?eur(b.loyer+(b.charges||0)):"—"}</td><td class="${bal.n>=0?"pos":"neg"}">${eur(bal.n)}</td><td>${nd}</td></tr>`}).join("");
@@ -498,9 +500,10 @@ function adminHtml(){
  <div style="display:flex;gap:18px;flex-wrap:wrap"><div style="flex:2;min-width:340px">
  <div class="card"><b>📊 Vue d'ensemble ${anneeImpots}</b><table><tr><th>Logement</th><th>Statut</th><th>Loyer CC</th><th>Balance</th><th>Dép.</th></tr>${tbl}</table></div>
  <div class="card"><b>🧾 Impôts ${anneeImpots} — totaux par rubrique (2042/2044/2072)</b>
- ${RUBRIQUES.slice(0,9).map(r=>{const t=DB.depenses.filter(d=>d.annee===anneeImpots&&d.rubrique===r).reduce((s,d)=>s+d.montant,0);
+ ${rbs.map(r=>{const t=DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique===r).reduce((s,d)=>s+d.montant,0);
  return t?`<div class="kv"><span>${r}</span><span>${eur(t)}</span></div>`:""}).join("")||"<div class='kv'><span>Aucune dépense cette année</span><span></span></div>"}
- <div><button class="btn" onclick="anneeImpots=prompt('Année ?',${anneeImpots});if(anneeImpots)anneeImpots=+anneeImpots;render()">Changer d'année</button></div></div></div>
+ <div style="display:flex;gap:10px;align-items:center;margin:8px 0"><button class="btn" onclick="anneeImpots--;render()">◀</button><b>${anneeImpots}</b><button class="btn" onclick="anneeImpots++;render()">▶</button><span style="font-size:11px;color:var(--gris)">Totaux par appartement × rubrique, prêts à saisir</span></div>
+ <div style="overflow-x:auto"><table style="font-size:11px;white-space:nowrap"><tr><th>Logement</th>${rbs.map(r=>`<th>${r.slice(0,14)}</th>`).join("")}<th>Total</th></tr>${DB.biens.map(b=>{const tot=rbs.map(r=>DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique===r&&d.bien===b.id).reduce((s,d)=>s+d.montant,0));const tt=tot.reduce((a2,b2)=>a2+b2,0);return tt?`<tr><td>${b.nom}</td>${tot.map(t=>`<td>${t?eur(t):"—"}</td>`).join("")}<td><b>${eur(tt)}</b></td></tr>`:""}).join("")}<tr><td><b>Total</b></td>${rbs.map(r=>`<td><b>${eur(DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique===r).reduce((s,d)=>s+d.montant,0))}</b></td>`).join("")}<td><b>${eur(DB.depenses.filter(d=>AN(d)===anneeImpots).reduce((s,d)=>s+d.montant,0))}</b></td></tr></table></div></div></div>
  <div style="flex:1;min-width:280px">
  <div class="card"><b>👤 Utilisateurs & PIN</b>
   ${DB.users.map((u,i)=>`<div class="kv"><span>${u.nom} (${u.appareil})</span><span><input style="width:80px;margin:0" value="${u.pin}" onchange="DB.users[${i}].pin=this.value;save()"></span></div>`).join("")}
