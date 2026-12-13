@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.10.9";
+const VERSION="0.10.10";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -316,6 +316,7 @@ function ficheBien(){
   <a class="btn" onclick="event.stopPropagation()" href="mailto:${loc&&loc.mail||""}">✉️ Mailer</a></div>`:`<div class="card" style="cursor:pointer" onclick="locModal('${bienId}')"><b>👤 Locataire</b><div style="font-size:12px;color:var(--gris)">Aucun locataire (${b.statut}) — cliquer pour gérer</div></div>`}
  </div>
  ${assurHtml(bienId)}
+ ${diagHtml(bienId)}
  <div class="card"><b>Actions</b><br/>
   <button class="btn o" onclick="vueDep('${bienId}')">➖ Dépense ici</button>
   <button class="btn g" onclick="vueRec('${bienId}')">➕ Recette ici</button>
@@ -912,6 +913,17 @@ function mdlImport(inp){const f=inp.files&&inp.files[0];if(!f)return;const fr=ne
   save();render();toast(n+" modèle(s) importé(s) ✓");}catch(err){toast("Fichier JSON invalide");}};
  fr.readAsText(f);}
 
+function diagHtml(bid){const bn=DB.biens.find(x=>x.id===bid);if(!bn)return"";
+ const dg=bn.diagnostics||[];
+ if(!dg.length)return "<div class='card'><b>🩺 Diagnostics</b><div style='font-size:12px;color:var(--gris)'>Aucun diagnostic enregistré pour ce bien.</div></div>";
+ const auj=new Date();let exp=0;
+ const lignes=dg.map(d=>{let col="#16a34a",txt="valide";const v=String(d.validite||"");
+  if(/p[ée]rim[ée]|expir/i.test(v)||(v.length>=10&&/^\d{4}-\d{2}-\d{2}/.test(v)&&new Date(v.slice(0,10))<auj)){col="#dc2626";txt="PÉRIMÉ";exp++;}
+  else if(/[àa] confirm/i.test(v+" "+String(d.note||""))){col="#d97706";txt="à vérifier / confirmer";}
+  else if(/^\d{4}-\d{2}-\d{2}/.test(v))txt="valide jusqu’au "+fmtD(v.slice(0,10));
+  else if(v)txt=v.slice(0,44);
+  return "<div class='kv'><span>"+esc(d.type||"Diagnostic")+"</span><span style='font-size:11px;text-align:right'><b style='color:"+col+"'>"+esc(String(d.resultat||d.note||"—").slice(0,44))+"</b><br><small style='font-weight:400;color:var(--gris)'>"+txt+(d.date?" · établi le "+fmtD(d.date):"")+(d.diagnostiqueur?" · "+esc(String(d.diagnostiqueur).slice(0,30)):"")+"</small></span></div>";}).join("");
+ return "<div class='card'><b>🩺 Diagnostics ("+dg.length+")</b>"+(exp?"<div style='font-size:11px;color:#dc2626'>⚠️ "+exp+" diagnostic(s) périmé(s) — à refaire</div>":"")+lignes+"</div>";}
 function assurHtml(bid){const bn=DB.biens.find(x=>x.id===bid);
  const loc=DB.locataires.filter(x=>x.bienId===bid).find(x=>String(x.statut||"").includes("en place"));
  if(!bn||!loc)return "";
