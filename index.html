@@ -27,8 +27,8 @@ h3{font-size:12px;margin:14px 0 8px;color:var(--gris);text-transform:uppercase;l
 .btn.g{background:var(--vert)}.btn.o{background:var(--orange)}.btn.gr{background:var(--gris)}.btn.r{background:var(--rouge)}
 .btn.grand{width:100%;text-align:center;font-size:14px;padding:13px}
 .pos{color:var(--vert)}.neg{color:var(--rouge)}
-.eche{background:#0f172a;color:#fff;border-radius:14px;padding:12px;margin-bottom:12px}
-.eche .l{display:flex;justify-content:space-between;font-size:12px;padding:5px 0;border-bottom:1px solid #1e293b}.eche .l:last-child{border:none}
+.eche{background:#fff;border:1px solid var(--bord);border-radius:14px;padding:12px;margin-bottom:12px;box-shadow:0 1px 5px rgba(15,23,42,.08)}
+.eche .l{display:flex;justify-content:space-between;font-size:13px;padding:7px 0;border-bottom:1px solid #e2e8f0}.eche .l:last-child{border:none}
 input,select,textarea{width:100%;padding:10px;border:1px solid var(--bord);border-radius:10px;font-size:14px;margin:4px 0 10px;background:#fff}
 label{font-size:11px;font-weight:700;color:var(--gris)}
 .pin{max-width:320px;margin:12vh auto;text-align:center}
@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.7.5";
+const VERSION="0.7.6";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -162,7 +162,7 @@ function loyerAlerte(b){if(b.statut!=="Loué"||!b.loyer)return null;
 function accueil(){
  const l=echeances().filter(e=>echHor==="tout"||(e.d-new Date().setHours(0,0,0,0))<=echHor*864e5);
  const eq=`<div class="eche"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap"><b>🗓️ À faire ces prochains jours</b><span style="white-space:nowrap">${[7,15,30,"tout"].map(h=>`<button class="btn" style="padding:2px 6px;margin-left:3px;${echHor===h?"background:var(--bleu);color:#fff":""}" onclick="echHor='${h}';render()">${h==="tout"?"Tout":h+" j"}</button>`).join("")}</span></div>
-  ${l.map((e,ei)=>`<div class="l"><span>${{red:"🔴",orange:"🟠",yellow:"🟡",green:"🟢"}[e.c]} ${fmtD(e.d)} — ${e.t}</span><span>${e.b?`<button class="ret" style="color:#93c5fd" onclick="voirBien('${e.b}')">→</button>`:""}<button class="ret" style="color:#93c5fd" onclick="agEch(${ei})">📅</button></span></div>`).join("")||"<div class='l'>Rien à venir ✓</div>"}
+  ${l.map((e,ei)=>`<div class="l"><span style="color:${{red:"#b91c1c",orange:"#c2410c",yellow:"#a16207",green:"#15803d"}[e.c]};font-weight:${e.c==="red"?"700":"500"}">${{red:"🔴",orange:"🟠",yellow:"🟡",green:"🟢"}[e.c]} ${fmtD(e.d)} — ${e.t}</span><span>${e.b?`<button class="ret" style="color:#93c5fd" onclick="voirBien('${e.b}')">→</button>`:""}<button class="ret" style="color:#93c5fd" onclick="agEch(${ei})">📅</button></span></div>`).join("")||"<div class='l'>Rien à venir ✓</div>"}
   <div style="font-size:10px;opacity:.7;margin-top:6px">Croisement : révisions IRL, charges syndic, taxe foncière, impôts, loyers impayés</div></div>`;
  const pb=DB.biens.map(b=>{const al=loyerAlerte(b);
   const am=(b.statut==="Loué"&&DB.locataires.some(x=>x.bienId===b.id&&String(x.statut||"").includes("en place")&&!x.assur))?`<span style="float:right;font-size:9px;background:#ca8a04;color:#fff;border-radius:6px;padding:1px 5px;margin-top:2px">🛡️ ?</span>`:"";
