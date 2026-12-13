@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.11.0";
+const VERSION="0.11.1";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -193,8 +193,8 @@ function loyerAlerte(b){if(b.statut!=="Loué"||!b.loyer)return null;
  return j<=10?{c:"orange",t:"Loyer en retard"}:{c:"red",t:"Loyer à relancer"};}
 function accueil(){
  const l=echeances().filter(e=>echHor==="tout"||(e.d-new Date().setHours(0,0,0,0))<=echHor*864e5);
- const eq=`<div class="eche"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap"><b>🗓️ À faire ces prochains jours</b><span style="white-space:nowrap">${[7,15,30,"tout"].map(h=>`<button class="btn" style="padding:2px 6px;margin-left:3px;${echHor===h?"background:var(--bleu);color:#fff":""}" onclick="echHor='${h}';render()">${h==="tout"?"Tout":h+" j"}</button>`).join("")}</span></div>
-  ${(()=>{const GRP=[[/ssurance/,"🛡️ Assurance"],[/Loyer/,"💰 Loyers"],[/Révision/,"📈 Révision de loyer"],[/Relevés|copro/,"🏢 Syndic & compteurs"],[/Taxe|impôts/,"🏛️ Fiscal"],[/Plan d/,"📋 Plan d’actions"]];const G={};l.forEach((e,ei)=>{const g=GRP.find(x=>x[0].test(e.t));const gn=g?g[1]:"📌 Autres";(G[gn]=G[gn]||[]).push({e,ei});});return Object.entries(G).map(([gn,items])=>`<div style="margin-top:6px"><b style="font-size:12px;color:var(--bleu)">${gn} (${items.length})</b>${items.map(({e,ei})=>`<div class="l"><span style="color:${{red:"#b91c1c",orange:"#c2410c",yellow:"#a16207",green:"#15803d"}[e.c]};font-weight:${e.c==="red"?"700":"500"}">${{red:"🔴",orange:"🟠",yellow:"🟡",green:"🟢"}[e.c]} ${fmtD(e.d)} — ${e.t}</span><span>${e.b?`<button class="ret" style="color:#93c5fd" onclick="voirBien('${e.b}')">→</button>`:""}<button class="ret" style="color:#93c5fd" onclick="agEch(${ei})">📅</button></span></div>`).join("")}</div>`).join("")||"<div class='l'>Rien à venir ✓</div>";})()}
+ const eq=`<div class="eche"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap"><b style="cursor:pointer" onclick="echOpen=!echOpen;render()">🗓️ À faire ces prochains jours (${l.length}) ${echOpen?"▾":"▸"}</b><span style="white-space:nowrap">${[7,15,30,"tout"].map(h=>`<button class="btn" style="padding:2px 6px;margin-left:3px;${echHor===h?"background:var(--bleu);color:#fff":""}" onclick="echHor='${h}';render()">${h==="tout"?"Tout":h+" j"}</button>`).join("")}</span></div>
+  ${echOpen?(()=>{const GRP=[[/ssurance/,"🛡️ Assurance"],[/Loyer/,"💰 Loyers"],[/Révision/,"📈 Révision de loyer"],[/Relevés|copro/,"🏢 Syndic & compteurs"],[/Taxe|impôts/,"🏛️ Fiscal"],[/Plan d/,"📋 Plan d’actions"]];const G={};l.forEach((e,ei)=>{const g=GRP.find(x=>x[0].test(e.t));const gn=g?g[1]:"📌 Autres";(G[gn]=G[gn]||[]).push({e,ei});});return Object.entries(G).map(([gn,items])=>`<div style="margin-top:6px"><b style="font-size:12px;color:var(--bleu)">${gn} (${items.length})</b>${items.map(({e,ei})=>`<div class="l"><span style="color:${{red:"#b91c1c",orange:"#c2410c",yellow:"#a16207",green:"#15803d"}[e.c]};font-weight:${e.c==="red"?"700":"500"}">${{red:"🔴",orange:"🟠",yellow:"🟡",green:"🟢"}[e.c]} ${fmtD(e.d)} — ${e.t}</span><span>${e.b?`<button class="ret" style="color:#93c5fd" onclick="voirBien('${e.b}')">→</button>`:""}<button class="ret" style="color:#93c5fd" onclick="agEch(${ei})">📅</button></span></div>`).join("")}</div>`).join("")||"<div class='l'>Rien à venir ✓</div>";})():"<div class='l' style='font-size:11px;color:var(--gris)'>Clique pour déplier…</div>"}
   <div style="font-size:10px;opacity:.7;margin-top:6px">Croisement : révisions IRL, charges syndic, taxe foncière, impôts, loyers impayés</div></div>`;
  const pb=DB.biens.map(b=>{const sc=soucis(b);
   const am=sc.length?`<span style="float:right;font-size:9px;background:#dc2626;color:#fff;border-radius:6px;padding:1px 5px;margin-top:2px">⚠ ${sc.length} info${sc.length>1?"s":""}</span>`:"";
@@ -274,11 +274,11 @@ function locSave(bid,lid){
   const noms=DB.locataires.filter(x=>x.bienId===bid2&&String(x.statut||"").includes("en place")).map(x=>x.nom).filter(Boolean);
   bb.loc=noms.length?noms.join(" et "):"";});
  save();locModal(nbid);render();toast("Locataire enregistré ✓");}
-let mvF={type:"tous",an:"toutes",rub:"toutes",min:"",cum:false};
+let mvF={type:"tous",an:String(new Date().getFullYear()),rub:"toutes",min:"",cum:false};
 function mvHtml(bid){
  const deps=DB.depenses.filter(d=>d.bien===bid),recs=DB.recettes.filter(r=>r.bien===bid);
  const mv=[...deps.map(d=>({date:d.date,lib:(d.fournisseur||d.desc||"").slice(0,34),rub:d.rubrique||"",m:-d.montant,di:DB.depenses.indexOf(d),ri:-1})),...recs.map(r=>({date:r.date,lib:((r.rub&&r.rub!=="Loyer"?r.rub+" · ":"")+(r.loc||r.desc||(r.rub||"Loyer"))).slice(0,34),rub:"",m:r.montant,qi:DB.quittances.findIndex(q2=>q2.bien===bid&&q2.date===r.date&&Math.abs((q2.montant||0)-r.montant)<0.01),di:-1,ri:DB.recettes.indexOf(r)}))];
- const annees=[...new Set(mv.map(x=>(x.date||"").slice(0,4)))].filter(Boolean).sort().reverse();
+ const annees=[...new Set(mv.map(x=>(x.date||"").slice(0,4)))].filter(Boolean);if(!annees.includes(String(new Date().getFullYear())))annees.push(String(new Date().getFullYear()));annees.sort().reverse();
  const filt=mv.filter(x=>(mvF.type==="tous"||(mvF.type==="dep"?x.m<0:x.m>0))&&(mvF.an==="toutes"||(x.date||"").slice(0,4)===mvF.an)&&(mvF.rub==="toutes"||x.rub===mvF.rub)&&(!parseFloat(mvF.min)||Math.abs(x.m)>=parseFloat(mvF.min)));
  filt.sort((a,c)=>(c.date||"").localeCompare(a.date||""));
  const tot=filt.reduce((s,x)=>s+x.m,0);
@@ -794,23 +794,29 @@ function edlVoirHtml(){const e=edlFull||DB.edls[edlVoir];if(!e)return "<div clas
  return h+"</div>";}
 
 let anneeImpots=new Date().getFullYear();
+let impDecl="foncier";
+let echOpen=false;
+let DIAGOPEN={};
 let echHor=15;
 function vueAdmin(){view="admin";render();}
 function adminHtml(){
  const AN=d=>d.annee||+(d.date||"0").slice(0,4);
  const rbs=[...new Set(DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique).map(d=>d.rubrique))].sort();
  const allRubs=[...RUBRIQUES,...rbs.filter(r=>!RUBRIQUES.includes(r))];
+ const bImp=DB.biens.filter(b=>b.statut!=="Usage perso"&&(impDecl==="bic"?!!b.meuble:!b.meuble));
  const tbl=DB.biens.map(b=>{const bal=balance(b.id,anneeImpots),nd=DB.depenses.filter(d=>d.bien===b.id).length;
  return `<tr><td>${b.nom}</td><td><span class="pill ${b.statut==="Loué"?"ok":b.statut==="Travaux"?"w":"b"}">${b.statut}</span></td>
  <td>${b.loyer?eur(b.loyer+(b.charges||0)):"—"}</td><td class="${bal.n>=0?"pos":"neg"}">${eur(bal.n)}</td><td>${nd}</td></tr>`}).join("");
  return `<button class="ret" onclick="go('accueil')">←</button>
  <div style="display:flex;gap:18px;flex-wrap:wrap"><div style="flex:2;min-width:340px">
  <div class="card"><b>📊 Vue d'ensemble ${anneeImpots}</b><table><tr><th>Logement</th><th>Statut</th><th>Loyer CC</th><th>Balance</th><th>Dép.</th></tr>${tbl}</table></div>
- <div class="card"><b>🧾 Impôts ${anneeImpots} — totaux par rubrique (2042/2044/2072)</b>
- ${allRubs.map(r=>{const t=DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique===r).reduce((s,d)=>s+d.montant,0);
+ <div class="card"><b>🧾 Impôts ${anneeImpots} — déclarations</b>
+ <select style="width:auto;margin:6px 0" onchange="impDecl=this.value;render()"><option value="foncier" ${impDecl==="foncier"?"selected":""}>📍 2044 — Revenus fonciers (locations nues)</option><option value="bic" ${impDecl==="bic"?"selected":""}>🏠 2031 / 2042-C-PRO — BIC (locations meublées)</option></select>
+ <div style="font-size:11px;color:var(--gris);margin:2px 0 6px">${impDecl==="foncier"?"Locations nues : revenus fonciers, régime réel (2044).":"Locations meublées : LMNP — liasse 2031 + report 2042-C-PRO (ou micro-BIC 2042 si recettes ≤ 77 000 €)."}</div>
+ ${allRubs.map(r=>{const t=DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique===r&&bImp.some(b=>b.id===d.bien)).reduce((s,d)=>s+d.montant,0);
   return `<div class="kv" style="${t?"":"opacity:.62"}"><span>${esc(r)}<div style="font-size:10px;color:var(--gris);font-weight:400">${esc(RUBLEGAL[r]||"rubrique libre — à ventiler avant déclaration")}</div></span><span>${t?eur(t):"<i style='color:var(--gris)'>— données non saisies</i>"}</span></div>`}).join("")}
  <div style="display:flex;gap:10px;align-items:center;margin:8px 0"><button class="btn" onclick="anneeImpots--;render()">◀</button><b>${anneeImpots}</b><button class="btn" onclick="anneeImpots++;render()">▶</button><span style="font-size:11px;color:var(--gris)">Totaux par appartement × rubrique, prêts à saisir</span></div>
- <div style="overflow-x:auto"><table style="font-size:11px;white-space:nowrap"><tr><th>Logement</th>${allRubs.map(r=>`<th title="${esc(RUBLEGAL[r]||"")}" style="font-size:10px">${r.slice(0,12)}</th>`).join("")}<th>Total</th></tr>${DB.biens.map(b=>{const tot=rbs.map(r=>DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique===r&&d.bien===b.id).reduce((s,d)=>s+d.montant,0));const tt=tot.reduce((a2,b2)=>a2+b2,0);return `<tr><td>${b.nom}</td>${tot.map(t=>`<td>${t?eur(t):"—"}</td>`).join("")}<td><b>${eur(tt)}</b></td></tr>`}).join("")}<tr><td><b>Total</b></td>${allRubs.map(r=>`<td><b>${eur(DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique===r).reduce((s,d)=>s+d.montant,0))}</b></td>`).join("")}<td><b>${eur(DB.depenses.filter(d=>AN(d)===anneeImpots).reduce((s,d)=>s+d.montant,0))}</b></td></tr></table></div></div></div>
+ <div style="overflow-x:auto"><table style="font-size:11px;white-space:nowrap"><tr><th>Logement</th>${allRubs.map(r=>`<th title="${esc(RUBLEGAL[r]||"")}" style="font-size:10px">${r.slice(0,12)}</th>`).join("")}<th>Total</th></tr>${bImp.map(b=>{const tot=rbs.map(r=>DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique===r&&d.bien===b.id).reduce((s,d)=>s+d.montant,0));const tt=tot.reduce((a2,b2)=>a2+b2,0);return `<tr><td>${b.nom}</td>${tot.map(t=>`<td>${t?eur(t):"—"}</td>`).join("")}<td><b>${eur(tt)}</b></td></tr>`}).join("")}<tr><td><b>Total</b></td>${allRubs.map(r=>`<td><b>${eur(DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique===r&&bImp.some(b=>b.id===d.bien)).reduce((s,d)=>s+d.montant,0))}</b></td>`).join("")}<td><b>${eur(DB.depenses.filter(d=>AN(d)===anneeImpots&&bImp.some(b=>b.id===d.bien)).reduce((s,d)=>s+d.montant,0))}</b></td></tr></table></div></div></div>
  <div style="flex:1;min-width:280px">
  <div class="card"><b>👤 Utilisateurs & PIN</b>
   ${DB.users.map((u,i)=>`<div class="kv"><span>${u.nom} (${u.appareil})</span><span><input style="width:80px;margin:0" value="${u.pin}" onchange="DB.users[${i}].pin=this.value;save()"></span></div>`).join("")}
@@ -939,14 +945,16 @@ function mdlImport(inp){const f=inp.files&&inp.files[0];if(!f)return;const fr=ne
 function diagHtml(bid){const bn=DB.biens.find(x=>x.id===bid);if(!bn)return"";
  const dg=bn.diagnostics||[];
  if(!dg.length)return "<div class='card'><b>🩺 Diagnostics</b><div style='font-size:12px;color:var(--gris)'>Aucun diagnostic enregistré pour ce bien.</div></div>";
- const auj=new Date();let exp=0;
+ const auj=new Date(),op=!!DIAGOPEN[bid];
+ const isExp=d=>{const v=String(d.validite||"");return /p[ée]rim[ée]|expir/i.test(v)||(v.length>=10&&/^\d{4}-\d{2}-\d{2}/.test(v)&&new Date(v.slice(0,10))<auj);};
+ const exp=dg.filter(isExp).length;
  const lignes=dg.map(d=>{let col="#16a34a",txt="valide";const v=String(d.validite||"");
-  if(/p[ée]rim[ée]|expir/i.test(v)||(v.length>=10&&/^\d{4}-\d{2}-\d{2}/.test(v)&&new Date(v.slice(0,10))<auj)){col="#dc2626";txt="PÉRIMÉ";exp++;}
+  if(isExp(d)){col="#dc2626";txt="PÉRIMÉ";}
   else if(/[àa] confirm/i.test(v+" "+String(d.note||""))){col="#d97706";txt="à vérifier / confirmer";}
   else if(/^\d{4}-\d{2}-\d{2}/.test(v))txt="valide jusqu’au "+fmtD(v.slice(0,10));
   else if(v)txt=v.slice(0,44);
   return "<div class='kv'><span>"+esc(d.type||"Diagnostic")+"</span><span style='font-size:11px;text-align:right'><b style='color:"+col+"'>"+esc(String(d.resultat||d.note||"—").slice(0,44))+"</b><br><small style='font-weight:400;color:var(--gris)'>"+txt+(d.date?" · établi le "+fmtD(d.date):"")+(d.diagnostiqueur?" · "+esc(String(d.diagnostiqueur).slice(0,30)):"")+"</small></span></div>";}).join("");
- return "<div class='card'><b>🩺 Diagnostics ("+dg.length+")</b>"+(exp?"<div style='font-size:11px;color:#dc2626'>⚠️ "+exp+" diagnostic(s) périmé(s) — à refaire</div>":"")+lignes+"</div>";}
+ return "<div class='card'>"+(exp?"<span style='float:right;font-size:10px;background:#fee2e2;color:#b91c1c;font-weight:700;border-radius:999px;padding:2px 8px'>⚠ "+exp+" périmé"+(exp>1?"s":"")+"</span>":"")+"<b style='cursor:pointer' onclick=\"DIAGOPEN['"+bid+"']=!DIAGOPEN['"+bid+"'];render()\">"+(op?"▾":"▸")+" 🩺 Diagnostics ("+dg.length+")</b>"+(op?(exp?"<div style='font-size:11px;color:#dc2626'>⚠️ "+exp+" diagnostic(s) périmé(s) — à refaire</div>":"")+lignes:"")+"</div>";}
 function assurHtml(bid){const bn=DB.biens.find(x=>x.id===bid);
  const loc=DB.locataires.filter(x=>x.bienId===bid).find(x=>String(x.statut||"").includes("en place"));
  if(!bn||!loc)return "";
@@ -1044,7 +1052,7 @@ function pinVal(){const u=DB.users.find(x=>x.pin===pin);if(u){user=u;pin="";view
 
 function go(v){view=v;render();}
 function render(){
- let h=`<header><b style="cursor:pointer" onclick="go('accueil')">🏠 Gestion Immo</b><span class="who" onclick="user=null;pin='';render()">${user?"👤 "+user.nom+" · verrouiller 🔒":""}</span></header><main>`;
+ let h=`<header><b style="cursor:pointer" onclick="go('accueil')">🏠 Gestion Immo</b><span class="who">${user?`<span style="margin-right:12px" onclick="user=null;pin='';render()">👤 ${user.nom} · verrouiller 🔒</span>`:""}<span title="Réglages" style="font-size:15px" onclick="vueAdmin()">⚙️</span></span></header><main>`;
  if(!user)h+=pinScreen();
  else if(view==="accueil")h+=accueil();
  else if(view==="bien")h+=ficheBien();
