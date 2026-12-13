@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.7.1";
+const VERSION="0.7.2";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -147,7 +147,7 @@ function echeances(){
  const auj=new Date(),Y=auj.getFullYear(),out=[];
  DB.biens.filter(b=>b.statut==="Loué"&&b.bail).forEach(b=>{
   const d=new Date(b.bail);let nd=new Date(auj.getFullYear(),d.getMonth(),d.getDate());if(nd<auj)nd=new Date(auj.getFullYear()+1,d.getMonth(),d.getDate());out.push({d:nd,t:"Révision "+(b.revisionIRL==="ILAT"?"ILAT":"IRL "+b.revisionIRL)+" — "+b.nom,c:"red",b:b.id});});
- DB.locataires.forEach(lo=>{if(!lo.assur||String(lo.statut||"").indexOf("en place")<0)return;const bn=DB.biens.find(x=>x.id===lo.bienId);if(!bn)return;const a=new Date(lo.assur);let nd=new Date(Y,a.getMonth(),a.getDate());if(nd<auj)nd=new Date(Y+1,a.getMonth(),a.getDate());out.push({d:new Date(nd.getTime()-30*864e5),t:"Relance assurance locataire — "+bn.nom,c:"orange",b:bn.id});});
+ DB.locataires.forEach(lo=>{if(!lo.assur||String(lo.statut||"").indexOf("en place")<0)return;const bn=DB.biens.find(x=>x.id===lo.bienId);if(!bn)return;const a=new Date(lo.assur);let nd=new Date(Y,a.getMonth(),a.getDate());if(nd<auj)nd=new Date(Y+1,a.getMonth(),a.getDate());let rd=new Date(nd.getTime()-30*864e5);if(rd<auj)rd=new Date(auj.getFullYear(),auj.getMonth(),auj.getDate());out.push({d:rd,t:"Relance assurance locataire — "+bn.nom,c:(nd-auj)<15*864e5?"red":"orange",b:bn.id});});
  [[8,30],[11,30]].forEach(m=>out.push({d:new Date(Y,m[0],m[1]),t:"Charges copro trimestrielles",c:"orange"}));
  out.push({d:new Date(Y,9,15),t:"Taxe foncière — avis à déposer",c:"yellow"});
  out.push({d:new Date(Y,4,30),t:"Déclaration impôts (2042/2044/2072)",c:"green"});
@@ -528,6 +528,7 @@ function adminHtml(){
  <div class="card"><b>💾 Données — ${COZY?"☁️ Cozy synchronisé":"💾 local (navigateur)"}</b>
   <button class="btn" onclick="exporter()">📤 Export JSON</button>
   <label class="btn gr" style="cursor:pointer">📥 Import JSON<input type="file" accept=".json" style="display:none" onchange="importer(this)"></label>
+  <button class="btn" onclick="loadDemo()">🎬 Base de démonstration (fictive)</button>
   ${COZY?"":`<button class="btn r" onclick="if(confirm('Tout effacer et repartir de la base initiale ?')){DB=seed();save();render()}">↺ Réinitialiser</button>`}
   <div style="font-size:11px;color:var(--gris);margin-top:8px">${DB.recettes.length} loyers · ${DB.depenses.length} dépenses · ${DB.edls.length} EDL. Base alimentable en permanence.</div></div>
  <div class="card"><b>☁️ Synchronisation Cozy</b>
@@ -599,14 +600,46 @@ function doExport(){const a=document.createElement("a");a.href=URL.createObjectU
 function importer(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=e=>{let j;try{j=JSON.parse(e.target.result);}catch(x){toast("Fichier invalide : JSON illisible");return;}
  if(!j||!Array.isArray(j.biens)||!Array.isArray(j.depenses)){toast("Structure inattendue : pas une base de l\'appli");return;}
  pendingImport=j;
- openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">📥 Aperçu avant import</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div><div style="font-size:12px;color:var(--gris);margin:6px 0">Contenu du fichier '+esc(f.name)+' ('+Math.round(f.size/1024)+' Ko) :</div>'+bilanHtml(j)+'<div style="background:#fffbeb;border-radius:10px;padding:10px;font-size:12px;margin:8px 0">⚠️ L\'import va <b>remplacer entièrement</b> la base actuelle.</div><button class="btn g grand" onclick="doImport()">✅ Importer et remplacer la base</button>');};r.readAsText(f);}
-function doImport(){if(!pendingImport)return;DB=pendingImport;if(!DB.edls)DB.edls=[];if(!DB.locataires)DB.locataires=[];pendingImport=null;save();closeModal();view="accueil";render();toast("Base importée ✓");}
+ openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">📥 Aperçu avant import</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div><div style="font-size:12px;color:var(--gris);margin:6px 0">Contenu du fichier '+esc(f.name)+' ('+Math.round(f.size/1024)+' Ko) :</div>'+bilanHtml(j)+'<div style="background:#fffbeb;border-radius:10px;padding:10px;font-size:12px;margin:8px 0">Choisissez : « Remplacer » écrase toute la base actuelle (y compris l\'exemple fictif) ; « Fusionner » ajoute les données du fichier à la base existante, sans doublons.</div><button class="btn g grand" onclick="doImportMode(false)">✅ Remplacer la base (supprime l\'exemple fictif)</button>\n<button class="btn grand" onclick="doImportMode(true)">🔀 Fusionner (ajouter aux données existantes)</button>');};r.readAsText(f);}
+function doImportMode(fusion){const j=pendingImport;if(!j)return;
+ if(fusion){
+  const key=x=>JSON.stringify([x.bien,x.date,x.montant,x.rubrique,x.fournisseur,x.titre,x.num]);
+  const have=new Set(DB.depenses.map(key));(j.depenses||[]).forEach(x=>{if(!have.has(key(x)))DB.depenses.push(x);});
+  const haveR=new Set(DB.recettes.map(key));(j.recettes||[]).forEach(x=>{if(!haveR.has(key(x)))DB.recettes.push(x);});
+  const haveQ=new Set(DB.quittances.map(key));(j.quittances||[]).forEach(x=>{if(!haveQ.has(key(x)))DB.quittances.push(x);});
+  const haveL=new Set(DB.locataires.map(x=>x.id));(j.locataires||[]).forEach(x=>{if(!x.id||!haveL.has(x.id))DB.locataires.push(x);});
+  const haveB=new Set(DB.biens.map(x=>x.id));(j.biens||[]).forEach(x=>{if(!haveB.has(x.id))DB.biens.push(x);});
+  const haveT=new Set(DB.travaux.map(key));(j.travaux||[]).forEach(x=>{if(!haveT.has(key(x)))DB.travaux.push(x);});
+  const haveE=new Set(DB.edls.map(x=>JSON.stringify(x)));(j.edls||[]).forEach(x=>{if(!haveE.has(JSON.stringify(x)))DB.edls.push(x);});
+  if(!DB.notes)DB.notes=[];(j.notes||[]).forEach(x=>{if(!DB.notes.some(n=>JSON.stringify(n)===JSON.stringify(x)))DB.notes.push(x);});
+  if(!DB.modeles)DB.modeles=[];(j.modeles||[]).forEach(x=>{if(!DB.modeles.some(mo=>mo.id===x.id))DB.modeles.push(x);});
+  toast("Fusion effectuée ✓ (données ajoutées sans doublons)");
+ }else{DB=j;if(!DB.edls)DB.edls=[];if(!DB.locataires)DB.locataires=[];if(!DB.modeles)DB.modeles=[];toast("Base remplacée ✓ (exemple fictif supprimé)");}
+ pendingImport=null;save();closeModal();view="accueil";render();}
 
+function demoData(){
+ const dep=[["d1","2026-01-05","CIC Banque","Intérêts d’emprunt",210],["d1","2026-02-05","CIC Banque","Intérêts d’emprunt",210],["d1","2026-03-05","CIC Banque","Intérêts d’emprunt",210],["d1","2026-01-31","Syndic Fictif","Syndic : provisions et appels de fonds",150],["d1","2026-04-30","Syndic Fictif","Syndic : provisions et appels de fonds",150],["d1","2026-02-10","Assurance Exemple","Assurances",18],["d1","2026-08-10","Assurance Exemple","Assurances",18],["d1","2026-05-22","Mr Bricolage","Entretien réparations et améliorations",45],["d1","2026-10-20","Impôts","Taxes et impôts",320],["d2","2026-01-05","CIC Banque","Intérêts d’emprunt",95],["d2","2026-07-05","CIC Banque","Intérêts d’emprunt",95],["d2","2026-03-14","Brico Dépôt","Entretien réparations et améliorations",60],["d2","2026-06-10","Assurance Exemple","Assurances",14],["d2","2026-09-08","Free","Charges non récupérées",20],["d3","2026-11-02","Leroy Merlin","Entretien réparations et améliorations",80],["d3","2026-03-01","Assurance Exemple","Assurances",22]]
+  .map(x=>({bien:x[0],date:x[1],fournisseur:x[2],rubrique:x[3],montant:x[4],annee:+x[1].slice(0,4)}));
+ const recMois=[["d1","MARTIN Léa",555,["2026-03-05","mars 2026"],["2026-04-05","avril 2026"],["2026-05-05","mai 2026"],["2026-06-05","juin 2026"],["2026-07-05","juillet 2026"],["2026-08-05","août 2026"],["2026-09-05","septembre 2026"],["2026-10-05","octobre 2026"],["2026-11-05","novembre 2026"],["2026-12-05","décembre 2026"]],["d2","DUPUIS Hugo",435,["2026-06-15","juin 2026"],["2026-07-15","juillet 2026"],["2026-08-15","août 2026"],["2026-09-15","septembre 2026"],["2026-10-15","octobre 2026"],["2026-11-15","novembre 2026"]]];
+ const recettes=[],quittances=[];let num=1;
+ recMois.forEach(b=>b.slice(3).forEach(mo=>{recettes.push({bien:b[0],loc:b[1],montant:b[2],date:mo[0],annee:+mo[0].slice(0,4),mois:mo[1]});quittances.push({num:num++,bien:b[0],loc:b[1],mois:mo[1],montant:b[2],date:mo[0]});}));
+ return {version:VERSION,users:[{nom:"Démonstration",pin:"1234",appareil:"—"}],
+  biens:[{id:"d1",nom:"T2 Lilas — 12 rue des Lilas, Toulon",statut:"Loué",loyer:520,charges:35,bail:"2024-03-01",loc:"MARTIN Léa",syndic:{nom:"Syndic Fictif",contact:"Mme Exemple",tel:"04 94 11 22 33",mail:"syndic@example.fr",adresse:"Toulon"},edlRef:{date:"01/03/2024",sections:[{nom:"SÉJOUR",lignes:["Volets bois BE","Peinture EN","Placard avec tringle"]},{nom:"SALLE D’EAU",lignes:["Joints refaits 01/2024","Miroir EN"]},{nom:"CUISINE",lignes:["Plaque 4 feux EN","Hotte à dépoussiérer"]}]}},
+   {id:"d2",nom:"Studio Verger — 5 impasse du Verger",statut:"Loué",loyer:410,charges:25,bail:"2025-06-15",loc:"DUPUIS Hugo"},
+   {id:"d3",nom:"Local Atelier — 3 rue des Artisans",statut:"À louer",loyer:0,charges:0}],
+  locataires:[{id:"dl1",nom:"MARTIN Léa",bienId:"d1",statut:"en place",tel:"06 12 34 56 78",mail:"lea.martin@example.fr",naissance:"1992-05-14",entree:"2024-03-01",garant:"—",assur:"2027-01-10",notes:"Locataire fictif de démonstration."},
+   {id:"dl2",nom:"DUPUIS Hugo",bienId:"d2",statut:"en place",tel:"06 98 76 54 32",mail:"hugo.dupuis@example.fr",naissance:"1988-11-02",entree:"2025-06-15",garant:"—",assur:"2026-12-25",notes:"Locataire fictif de démonstration."}],
+  depenses:dep,recettes:recettes,quittances:quittances,
+  travaux:[{titre:"Remplacement chauffe-eau",bien:"d1",etat:"realise",date:"2026-07-02"},{titre:"Peinture cage escalier",bien:"d3",etat:"planifie",date:"2026-12-20"}],
+  edls:[],notes:[],locations:[],modeles:[]};}
+function loadDemo(){if(!confirm("Charger la base de démonstration fictive ?\n\n⚠️ La base actuelle sera REMPLACÉE. Exportez-la avant si nécessaire (Réglages → Export JSON)."))return;
+ DB=demoData();save();user=null;pin="";view="accueil";render();toast("Base de démonstration chargée — code PIN : 1234");}
 function pinScreen(){
  return `<div class="pin"><b style="font-size:20px">🔐 Gestion Immo</b><div style="font-size:12px;color:var(--gris)">Entrez votre code à 4 chiffres</div>
  <div class="dots">${"●".repeat(pin.length)}${"○".repeat(4-pin.length)}</div>
  <div class="pgrid">${[1,2,3,4,5,6,7,8,9].map(n=>`<button onclick="pinTap(${n})">${n}</button>`).join("")}
- <button onclick="pin='';render()">C</button><button onclick="pinTap(0)">0</button><button class="ok" onclick="pinVal()">✓</button></div></div>`;}
+ <button onclick="pin='';render()">C</button><button onclick="pinTap(0)">0</button><button class="ok" onclick="pinVal()">✓</button></div>
+ <button class="btn" style="margin-top:10px;width:100%" onclick="loadDemo()">🎬 Essayer la base de démonstration (fictive)</button></div>`;}
 function pinTap(n){if(pin.length<4){pin+=n;render();}}
 function pinVal(){const u=DB.users.find(x=>x.pin===pin);if(u){user=u;pin="";view="accueil";render();}else{pin="";toast("Code incorrect");render();}}
 
