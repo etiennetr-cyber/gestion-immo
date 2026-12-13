@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.7.0";
+const VERSION="0.7.1";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -147,6 +147,7 @@ function echeances(){
  const auj=new Date(),Y=auj.getFullYear(),out=[];
  DB.biens.filter(b=>b.statut==="Loué"&&b.bail).forEach(b=>{
   const d=new Date(b.bail);let nd=new Date(auj.getFullYear(),d.getMonth(),d.getDate());if(nd<auj)nd=new Date(auj.getFullYear()+1,d.getMonth(),d.getDate());out.push({d:nd,t:"Révision "+(b.revisionIRL==="ILAT"?"ILAT":"IRL "+b.revisionIRL)+" — "+b.nom,c:"red",b:b.id});});
+ DB.locataires.forEach(lo=>{if(!lo.assur||String(lo.statut||"").indexOf("en place")<0)return;const bn=DB.biens.find(x=>x.id===lo.bienId);if(!bn)return;const a=new Date(lo.assur);let nd=new Date(Y,a.getMonth(),a.getDate());if(nd<auj)nd=new Date(Y+1,a.getMonth(),a.getDate());out.push({d:new Date(nd.getTime()-30*864e5),t:"Relance assurance locataire — "+bn.nom,c:"orange",b:bn.id});});
  [[8,30],[11,30]].forEach(m=>out.push({d:new Date(Y,m[0],m[1]),t:"Charges copro trimestrielles",c:"orange"}));
  out.push({d:new Date(Y,9,15),t:"Taxe foncière — avis à déposer",c:"yellow"});
  out.push({d:new Date(Y,4,30),t:"Déclaration impôts (2042/2044/2072)",c:"green"});
@@ -223,13 +224,13 @@ function locShow(l){
 function locForm(bid,lid){
  const l=lid==="new"?null:DB.locataires.find(x=>x.id===lid);
  openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>'+(l?"✎ Modifier":"＋ Nouveau")+' locataire</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
- +fld("Nom (NOM Prénom)",l&&l.nom,"lf_nom")+fld("Téléphone",l&&l.tel,"lf_tel")+fld("Email",l&&l.mail,"lf_mail")+fld("Date de naissance",l&&l.naissance,"lf_nai")+fld("Entrée",l&&l.entree,"lf_in","date")+fld("Sortie",l&&l.sortie,"lf_out","date")+fld("Garant / caution",l&&l.garant,"lf_gar")+fld("Statut",l&&l.statut,"lf_st")
+ +fld("Nom (NOM Prénom)",l&&l.nom,"lf_nom")+fld("Téléphone",l&&l.tel,"lf_tel")+fld("Email",l&&l.mail,"lf_mail")+fld("Date de naissance",l&&l.naissance,"lf_nai")+fld("Entrée",l&&l.entree,"lf_in","date")+fld("Sortie",l&&l.sortie,"lf_out","date")+fld("Garant / caution",l&&l.garant,"lf_gar")+fld("Assurance locataire (date anniversaire)",l&&l.assur,"lf_as","date")+fld("Statut",l&&l.statut,"lf_st")
  +'<label>Notes</label><textarea id="lf_no" rows="3">'+esc(l&&l.notes)+'</textarea>'
  +'<button class="btn g grand" onclick="locSave(\''+bid+'\',\''+lid+'\')">💾 Enregistrer</button>');}
 function locSave(bid,lid){
  const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};
  if(!v("lf_nom")){toast("Nom obligatoire");return;}
- const vals={nom:v("lf_nom"),tel:v("lf_tel"),mail:v("lf_mail"),naissance:v("lf_nai"),entree:v("lf_in"),sortie:v("lf_out"),garant:v("lf_gar"),statut:v("lf_st")||"en place",notes:v("lf_no")};
+ const vals={nom:v("lf_nom"),tel:v("lf_tel"),mail:v("lf_mail"),naissance:v("lf_nai"),entree:v("lf_in"),sortie:v("lf_out"),garant:v("lf_gar"),statut:v("lf_st")||"en place",assur:v("lf_as"),notes:v("lf_no")};
  if(lid==="new"){DB.locataires.push(Object.assign({id:"l"+Date.now(),bienId:bid},vals));}
  else{Object.assign(DB.locataires.find(x=>x.id===lid),vals);}
  const b=DB.biens.find(x=>x.id===bid);
@@ -299,6 +300,7 @@ function ficheBien(){
   <a class="btn g" onclick="event.stopPropagation()" href="tel:${(loc&&loc.tel||"").replace(/\s/g,"")}">📞 Appeler</a>
   <a class="btn" onclick="event.stopPropagation()" href="mailto:${loc&&loc.mail||""}">✉️ Mailer</a></div>`:`<div class="card" style="cursor:pointer" onclick="locModal('${bienId}')"><b>👤 Locataire</b><div style="font-size:12px;color:var(--gris)">Aucun locataire (${b.statut}) — cliquer pour gérer</div></div>`}
  </div>
+ ${assurHtml(bienId)}
  <div class="card"><b>Actions</b><br/>
   <button class="btn o" onclick="vueDep('${bienId}')">➖ Dépense ici</button>
   <button class="btn g" onclick="vueRec('${bienId}')">➕ Recette ici</button>
@@ -522,6 +524,7 @@ function adminHtml(){
  <div class="card"><b>👤 Utilisateurs & PIN</b>
   ${DB.users.map((u,i)=>`<div class="kv"><span>${u.nom} (${u.appareil})</span><span><input style="width:80px;margin:0" value="${u.pin}" onchange="DB.users[${i}].pin=this.value;save()"></span></div>`).join("")}
   <button class="btn" onclick="const n=prompt('Nom ?');if(n){DB.users.push({nom:n,pin:'1111',appareil:'—'});save();render()}">+ Utilisateur</button></div>
+ <div class="card"><b>✉️ Modèles de mail</b>${modelesHtml()}<div style="font-size:11px;color:var(--gris);margin-top:6px">Placeholders : {loc} (nom du locataire), {bien} (logement). Stockés dans la base, exportables en JSON.</div></div>
  <div class="card"><b>💾 Données — ${COZY?"☁️ Cozy synchronisé":"💾 local (navigateur)"}</b>
   <button class="btn" onclick="exporter()">📤 Export JSON</button>
   <label class="btn gr" style="cursor:pointer">📥 Import JSON<input type="file" accept=".json" style="display:none" onchange="importer(this)"></label>
@@ -550,6 +553,20 @@ function docWordBail(bid){
  +"<h3>Annexes</h3><p>1. Inventaire des meubles · 2. État des lieux d’entrée · 3. DPE · 4. Notice d’information · 5. Attestation d’assurance des risques locatifs (à fournir avant l’entrée dans les lieux)</p>"
  +"<p><br>Fait à Toulon, le ………………, en deux exemplaires.<br><br>Le Bailleur : ……………… &nbsp;&nbsp; Le Locataire : ………………</p>";
  docWord("Bail_"+b.nom,corps);}
+const DEFAUTS={assur:{titre:"Relance annuelle — attestation d’assurance locataire",corps:"Bonjour,\n\nLa loi n°89-462 du 6 juillet 1989 impose à tout locataire de s’assurer contre les risques locatifs et de remettre chaque année l’attestation au bailleur.\n\nVotre attestation d’assurance pour le logement {bien} arrive à échéance. Je vous remercie de me transmettre le nouveau certificat d’assurance des risques locatifs pour l’année à venir, dès réception de votre assureur.\n\nJe vous rappelle qu’en cas de non-assurance, le bail peut être résilié (clause résolutoire du bail).\n\nCordialement,\nLe bailleur"}};
+function getModele(id){if(!DB.modeles)DB.modeles=[];let mo=DB.modeles.find(x=>x.id===id);if(!mo){mo={id:id,titre:(DEFAUTS[id]||{}).titre||id,corps:(DEFAUTS[id]||{}).corps||""};DB.modeles.push(mo);}return mo;}
+function modelesHtml(){if(!DB.modeles)DB.modeles=[];getModele("assur");
+ return DB.modeles.map(mo=>`<label style="margin-top:6px;display:block">${esc(mo.titre)}</label><textarea rows="5" onchange="getModele('${mo.id}').corps=this.value;save();toast('Modèle enregistré ✓')">${esc(mo.corps)}</textarea>`).join("");}
+function assurHtml(bid){const bn=DB.biens.find(x=>x.id===bid);
+ const loc=DB.locataires.filter(x=>x.bienId===bid).find(x=>String(x.statut||"").includes("en place"));
+ if(!bn||!loc)return "";
+ if(!loc.assur)return `<div class="card" style="background:#fffbeb"><b>⚠️ Assurance locataire</b><div style="font-size:12px">Renseignez la date anniversaire de l’attestation dans la fiche du locataire pour activer le rappel annuel automatique.</div></div>`;
+ const auj=new Date();const a=new Date(loc.assur);let nd=new Date(auj.getFullYear(),a.getMonth(),a.getDate());if(nd<auj)nd=new Date(auj.getFullYear()+1,a.getMonth(),a.getDate());
+ const jours=Math.round((nd-auj)/864e5);
+ if(jours>30)return "";
+ const iso=nd.getFullYear()+"-"+String(nd.getMonth()+1).padStart(2,"0")+"-"+String(nd.getDate()).padStart(2,"0");
+ const corps=getModele("assur").corps.replace(/\{loc\}/g,loc.nom||"locataire").replace(/\{bien\}/g,bn.nom);
+ return `<div class="card" style="background:#fffbeb"><b>⚠️ Assurance locataire à renouveler</b><div style="font-size:12px">Échéance ${fmtD(iso)} (dans ${jours} jours).${loc.mail?"":" ⚠️ Pas d’email renseigné pour ce locataire — complétez sa fiche."}</div>${loc.mail?`<a class="btn" style="margin-top:6px" href="mailto:${loc.mail}?subject=${encodeURIComponent("Assurance des risques locatifs — "+bn.nom)}&body=${encodeURIComponent(corps)}">✉️ Envoyer la relance par mail</a>`:""}</div>`;}
 function docWord(nom,corps){
  const a=document.createElement("a");
  a.href=URL.createObjectURL(new Blob(["\ufeff<html><head><meta charset='UTF-8'></head><body style='font-family:Calibri,Arial,sans-serif'>"+corps+"</body></html>"],{type:"application/msword"}));
