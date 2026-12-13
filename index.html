@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.10.7";
+const VERSION="0.10.8";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -138,7 +138,8 @@ const eur=n=>n.toLocaleString("fr-FR",{style:"currency",currency:"EUR"});
  render();
 })();
 function save(){
- try{if(!DB.modeles)DB.modeles=[];if(!DB.modeles.some(mo=>mo.id==="assur"))DB.modeles.unshift({id:"assur",titre:DEFAUTS.assur.titre,corps:DEFAUTS.assur.corps});localStorage.setItem(CLE,JSON.stringify(DB));}catch(e){}
+ try{if(!DB.modeles)DB.modeles=[];if(!DB.modeles.some(mo=>mo.id==="assur"))DB.modeles.unshift({id:"assur",titre:DEFAUTS.assur.titre,corps:DEFAUTS.assur.corps});
+if(!DB.modeles.some(mo=>mo.id==="quittance"))DB.modeles.unshift({id:"quittance",titre:DEFAUTS.quittance.titre,corps:DEFAUTS.quittance.corps});localStorage.setItem(CLE,JSON.stringify(DB));}catch(e){}
  toast("Enregistré ✓");
  if(COZY)planSync();
  if(DB.kd&&DB.kd.auto&&localStorage.getItem("kd_token")){clearTimeout(window.__kdT);window.__kdT=setTimeout(kdPush,5000);}}
@@ -583,6 +584,7 @@ function voirQuit(i){quitIdx=i;view="quit";render();}
 function quittance(){const q=DB.quittances[quitIdx==null?DB.quittances.length-1:quitIdx],b=DB.biens.find(x=>x.id===q.bien),d=new Date().toLocaleDateString("fr-FR");
  const det=(b.loyer?eur(b.loyer)+" de loyer principal":"")+(b.charges?" + "+eur(b.charges)+" de provisions pour charges":"");
  const lm=(DB.locataires.filter(x=>x.bienId===q.bien&&String(x.statut||"").includes("en place"))[0]||{}).mail||"";
+ const mq=getModele("quittance"),rpt=s=>String(s||"").replace(/\{mois\}/g,q.mois).replace(/\{loc\}/g,q.loc||"").replace(/\{bien\}/g,b?b.nom:"").replace(/\{montant\}/g,eur(q.montant));
  return `<button class="ret" onclick="go('accueil')">←</button>
  <div class="card"><b>Quittance n° ${String(q.num).padStart(4,"0")} — ${q.mois}</b><div class="doc">QUITTANCE DE LOYER
 
@@ -594,7 +596,7 @@ sous réserve de tous mes droits.
 Quittance établie le ${d}. Signée électroniquement par le bailleur.</div>
  <button class="btn" onclick="docWordQuit()">📄 Word</button>
  <button class="btn" onclick="window.print()">🖨️ PDF</button>
- ${lm?`<button class="btn" onclick="${mailAttr(lm,"Quittance de loyer — "+q.mois,"Bonjour,\n\nVeuillez trouver ci-joint la quittance de loyer relative à "+q.mois+" ("+eur(q.montant)+" CC).\n\nCordialement,\nLe bailleur")}">✉️ Envoyer par mail</button>`:""}
+ ${lm?`<button class="btn" onclick="${mailAttr(lm,rpt(mq.titre),rpt(mq.corps))}">✉️ Envoyer par mail</button>`:""}
  <button class="btn gr" onclick="quitIdx=null;go('accueil')">Terminer</button></div>`;}
 
 let formTrv={};
@@ -856,7 +858,7 @@ function docWordBail(bid){
  +"<h3>Annexes</h3><p>1. Inventaire des meubles · 2. État des lieux d’entrée · 3. DPE · 4. Notice d’information · 5. Attestation d’assurance des risques locatifs (à fournir avant l’entrée dans les lieux)</p>"
  +"<p><br>Fait à Toulon, le ………………, en deux exemplaires.<br><br>Le Bailleur : ……………… &nbsp;&nbsp; Le Locataire : ………………</p>";
  docWord("Bail_"+b.nom,corps);}
-const DEFAUTS={assur:{titre:"Relance annuelle — attestation d’assurance locataire",corps:"Bonjour,\n\nLa loi n°89-462 du 6 juillet 1989 impose à tout locataire de s’assurer contre les risques locatifs et de remettre chaque année l’attestation au bailleur.\n\nVotre attestation d’assurance pour le logement {bien} arrive à échéance. Je vous remercie de me transmettre le nouveau certificat d’assurance des risques locatifs pour l’année à venir, dès réception de votre assureur.\n\nJe vous rappelle qu’en cas de non-assurance, le bail peut être résilié (clause résolutoire du bail).\n\nCordialement,\nLe bailleur"}};
+const DEFAUTS={assur:{titre:"Relance annuelle — attestation d’assurance locataire",corps:"Bonjour,\n\nLa loi n°89-462 du 6 juillet 1989 impose à tout locataire de s’assurer contre les risques locatifs et de remettre chaque année l’attestation au bailleur.\n\nVotre attestation d’assurance pour le logement {bien} arrive à échéance. Je vous remercie de me transmettre le nouveau certificat d’assurance des risques locatifs pour l’année à venir, dès réception de votre assureur.\n\nJe vous rappelle qu’en cas de non-assurance, le bail peut être résilié (clause résolutoire du bail).\n\nCordialement,\nLe bailleur"},quittance:{titre:"Quittance de loyer — {mois}",corps:"Bonjour,\n\nVeuillez trouver ci-joint la quittance de loyer relative à {mois} pour le logement {bien} : {montant} (loyer et charges), réglée par {loc}.\n\nJe reste à votre disposition pour toute question.\n\nCordialement,\nLe bailleur"}};
 function getModele(id){if(!DB.modeles)DB.modeles=[];let mo=DB.modeles.find(x=>x.id===id);if(!mo){mo={id:id,titre:(DEFAUTS[id]||{}).titre||id,corps:(DEFAUTS[id]||{}).corps||""};DB.modeles.push(mo);}return mo;}
 function modelesHtml(){if(!DB.modeles)DB.modeles=[];getModele("assur");
  let h=DB.modeles.map((mo,i)=>"<div style='border:1px solid #d1d5db;border-radius:8px;padding:8px;margin:8px 0'>"
@@ -878,7 +880,7 @@ function mdlSave(){const t=(document.getElementById("md_tt").value||"").trim();i
  if(!DB.modeles)DB.modeles=[];
  DB.modeles.push({id:"m"+Date.now().toString(36)+Math.random().toString(36).slice(2,5),titre:t,corps:document.getElementById("md_co").value||""});
  save();closeModal();render();toast("Modèle créé ✓");}
-function mdlDel(i){const mo=DB.modeles[i];if(mo&&mo.id==="assur"){toast("Modèle système (relance assurance) — non supprimable, il est utilisé par le rappel annuel");return;}if(!confirm("Supprimer ce modèle ?"))return;DB.modeles.splice(i,1);save();render();toast("Modèle supprimé");}
+function mdlDel(i){const mo=DB.modeles[i];if(mo&&(mo.id==="assur"||mo.id==="quittance")){toast("Modèle système (relance assurance / envoi de quittance) — non supprimable, il est utilisé par l'outil");return;}if(!confirm("Supprimer ce modèle ?"))return;DB.modeles.splice(i,1);save();render();toast("Modèle supprimé");}
 function mdlReset(i){const mo=DB.modeles[i];const d=DEFAUTS[mo.id];if(!d){toast("Pas de texte par défaut pour ce modèle");return;}
  mo.titre=d.titre;mo.corps=d.corps;save();render();toast("Modèle réinitialisé au texte par défaut ✓");}
 function mdlTest(i){const mo=DB.modeles[i];const l=DB.locataires.find(x=>String(x.statut||"").includes("en place"));const bn=l?DB.biens.find(b=>b.id===l.bienId):null;
