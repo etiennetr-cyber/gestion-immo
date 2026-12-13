@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.7.3";
+const VERSION="0.7.4";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -147,7 +147,8 @@ function echeances(){
  const auj=new Date(),Y=auj.getFullYear(),out=[];
  DB.biens.filter(b=>b.statut==="Loué"&&b.bail).forEach(b=>{
   const d=new Date(b.bail);let nd=new Date(auj.getFullYear(),d.getMonth(),d.getDate());if(nd<auj)nd=new Date(auj.getFullYear()+1,d.getMonth(),d.getDate());out.push({d:nd,t:"Révision "+(b.revisionIRL==="ILAT"?"ILAT":"IRL "+b.revisionIRL)+" — "+b.nom,c:"red",b:b.id});});
- DB.locataires.forEach(lo=>{if(!lo.assur||String(lo.statut||"").indexOf("en place")<0)return;const bn=DB.biens.find(x=>x.id===lo.bienId);if(!bn)return;const a=new Date(lo.assur);let nd=new Date(Y,a.getMonth(),a.getDate());if(nd<auj)nd=new Date(Y+1,a.getMonth(),a.getDate());let rd=new Date(nd.getTime()-30*864e5);if(rd<auj)rd=new Date(auj.getFullYear(),auj.getMonth(),auj.getDate());out.push({d:rd,t:"Relance assurance locataire — "+bn.nom,c:(nd-auj)<15*864e5?"red":"orange",b:bn.id});});
+ DB.locataires.forEach(lo=>{const bn=DB.biens.find(x=>x.id===lo.bienId);if(!bn||String(lo.statut||"").indexOf("en place")<0)return;
+  if(!lo.assur){out.push({d:new Date(auj.getFullYear(),auj.getMonth(),auj.getDate()),t:"Date d’assurance manquante — "+bn.nom,c:"yellow",b:bn.id});return;}const a=new Date(lo.assur);let nd=new Date(Y,a.getMonth(),a.getDate());if(nd<auj)nd=new Date(Y+1,a.getMonth(),a.getDate());let rd=new Date(nd.getTime()-30*864e5);if(rd<auj)rd=new Date(auj.getFullYear(),auj.getMonth(),auj.getDate());out.push({d:rd,t:"Relance assurance locataire — "+bn.nom,c:(nd-auj)<15*864e5?"red":"orange",b:bn.id});});
  [[8,30],[11,30]].forEach(m=>out.push({d:new Date(Y,m[0],m[1]),t:"Charges copro trimestrielles",c:"orange"}));
  out.push({d:new Date(Y,9,15),t:"Taxe foncière — avis à déposer",c:"yellow"});
  out.push({d:new Date(Y,4,30),t:"Déclaration impôts (2042/2044/2072)",c:"green"});
@@ -164,8 +165,9 @@ function accueil(){
   ${l.map((e,ei)=>`<div class="l"><span>${{red:"🔴",orange:"🟠",yellow:"🟡",green:"🟢"}[e.c]} ${fmtD(e.d)} — ${e.t}</span><span>${e.b?`<button class="ret" style="color:#93c5fd" onclick="voirBien('${e.b}')">→</button>`:""}<button class="ret" style="color:#93c5fd" onclick="agEch(${ei})">📅</button></span></div>`).join("")||"<div class='l'>Rien à venir ✓</div>"}
   <div style="font-size:10px;opacity:.7;margin-top:6px">Croisement : révisions IRL, charges syndic, taxe foncière, impôts, loyers impayés</div></div>`;
  const pb=DB.biens.map(b=>{const al=loyerAlerte(b);
+  const am=(b.statut==="Loué"&&DB.locataires.some(x=>x.bienId===b.id&&String(x.statut||"").includes("en place")&&!x.assur))?`<span style="float:right;font-size:9px;background:#ca8a04;color:#fff;border-radius:6px;padding:1px 5px;margin-top:2px">🛡️ ?</span>`:"";
   const col={Loué:"var(--vert)","Usage perso":"#94a3b8",Travaux:"var(--orange)","À louer":"var(--gris)"}[b.statut];
-  return `<button class="pastille" style="background:${col}" onclick="voirBien('${b.id}')"><span class="ico">${b.statut==="Loué"?"🏠":b.statut==="Travaux"?"🔧":"🏢"}</span>${b.nom}${al?`<span style="float:right;font-size:9px;background:${al.c==="red"?"#dc2626":"#ea580c"};color:#fff;border-radius:6px;padding:1px 5px;margin-top:2px">⚠️ ${al.c==="red"?"À relancer":"En retard"}</span>`:""}<small>${b.statut}</small></button>`;}).join("");
+  return `<button class="pastille" style="background:${col}" onclick="voirBien('${b.id}')"><span class="ico">${b.statut==="Loué"?"🏠":b.statut==="Travaux"?"🔧":"🏢"}</span>${b.nom}${al?`<span style="float:right;font-size:9px;background:${al.c==="red"?"#dc2626":"#ea580c"};color:#fff;border-radius:6px;padding:1px 5px;margin-top:2px">⚠️ ${al.c==="red"?"À relancer":"En retard"}</span>`:""}${am}<small>${b.statut}</small></button>`;}).join("");
  const lots=`<h3>Dépenses · Recettes · Travaux</h3><div class="grid">
   <button class="pastille" style="background:var(--rouge)" onclick="vueDep()"><span class="ico">➖</span>Dépense</button>
   <button class="pastille" style="background:var(--vert)" onclick="vueRec()"><span class="ico">➕</span>Recette</button>
