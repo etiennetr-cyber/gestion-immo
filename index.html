@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.11.3";
+const VERSION="0.11.4";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -137,10 +137,9 @@ const eur=n=>n.toLocaleString("fr-FR",{style:"currency",currency:"EUR"});
  }
  render();
 })();
+function seedModeles(){if(!DB.modeles)DB.modeles=[];["assur","quittance","relance"].forEach(k=>{if(!DB.modeles.some(mo=>mo.id===k))DB.modeles.unshift({id:k,titre:DEFAUTS[k].titre,corps:DEFAUTS[k].corps});});}
 function save(){
- try{if(!DB.modeles)DB.modeles=[];if(!DB.modeles.some(mo=>mo.id==="assur"))DB.modeles.unshift({id:"assur",titre:DEFAUTS.assur.titre,corps:DEFAUTS.assur.corps});
-if(!DB.modeles.some(mo=>mo.id==="quittance"))DB.modeles.unshift({id:"quittance",titre:DEFAUTS.quittance.titre,corps:DEFAUTS.quittance.corps});
-if(!DB.modeles.some(mo=>mo.id==="relance"))DB.modeles.unshift({id:"relance",titre:DEFAUTS.relance.titre,corps:DEFAUTS.relance.corps});localStorage.setItem(CLE,JSON.stringify(DB));}catch(e){}
+ try{seedModeles();localStorage.setItem(CLE,JSON.stringify(DB));}catch(e){}
  toast("Enregistré ✓");
  if(COZY)planSync();
  if(DB.kd&&DB.kd.auto&&localStorage.getItem("kd_token")){clearTimeout(window.__kdT);window.__kdT=setTimeout(kdPush,5000);}}
@@ -895,7 +894,7 @@ function docWordBail(bid){
  docWord("Bail_"+b.nom,corps);}
 const DEFAUTS={assur:{titre:"Relance annuelle — attestation d’assurance locataire",corps:"Bonjour,\n\nLa loi n°89-462 du 6 juillet 1989 impose à tout locataire de s’assurer contre les risques locatifs et de remettre chaque année l’attestation au bailleur.\n\nVotre attestation d’assurance pour le logement {bien} arrive à échéance. Je vous remercie de me transmettre le nouveau certificat d’assurance des risques locatifs pour l’année à venir, dès réception de votre assureur.\n\nJe vous rappelle qu’en cas de non-assurance, le bail peut être résilié (clause résolutoire du bail).\n\nCordialement,\nLe bailleur"},quittance:{titre:"Quittance de loyer — {mois}",corps:"Bonjour,\n\nVeuillez trouver ci-joint la quittance de loyer relative à {mois} pour le logement {bien} : {montant} (loyer et charges), réglée par {loc}.\n\nJe reste à votre disposition pour toute question.\n\nCordialement,\nLe bailleur"},relance:{titre:"Loyer de {mois} en retard — {bien}",corps:"Bonjour,\n\nSauf erreur de ma part, je n’ai pas encore encaissé le loyer de {mois} pour le logement {bien} ({montant} CC).\n\nJe te remercie de procéder au règlement dès que possible ou de me tenir informé(e) en cas de difficulté.\n\nCordialement,\nLe bailleur"}};
 function getModele(id){if(!DB.modeles)DB.modeles=[];let mo=DB.modeles.find(x=>x.id===id);if(!mo){mo={id:id,titre:(DEFAUTS[id]||{}).titre||id,corps:(DEFAUTS[id]||{}).corps||""};DB.modeles.push(mo);}return mo;}
-function modelesHtml(){if(!DB.modeles)DB.modeles=[];getModele("assur");
+function modelesHtml(){seedModeles();
  let h=DB.modeles.map((mo,i)=>"<div style='border:1px solid #d1d5db;border-radius:8px;padding:8px;margin:8px 0'>"
  +"<div style='display:flex;gap:6px;align-items:center'><input style='flex:1;font-weight:700;margin:0' value=\""+esc(mo.titre)+"\" onchange=\"DB.modeles["+i+"].titre=this.value;save();toast('Titre enregistré ✓')\">"
  +(DEFAUTS[mo.id]?"<button class='btn' style='padding:2px 8px' title='Réinitialiser au texte par défaut' onclick='mdlReset("+i+")'>↺</button>":"")
@@ -923,7 +922,7 @@ function mdlTest(i){const mo=DB.modeles[i];const l=DB.locataires.find(x=>String(
  openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>👁 "+esc(mo.titre)+"</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
  +"<div style='font-size:11px;color:var(--gris);margin:4px 0'>Aperçu (variables remplacées avec le premier locataire en place : "+esc(l?l.nom:"aucun")+")</div>"
  +"<div style='white-space:pre-wrap;font-size:13px;margin:8px 0;border:1px solid #e5e7eb;border-radius:8px;padding:8px'>"+esc(corps)+"</div>");}
-function mdlWrite(bid,lid){if(!DB.modeles||!DB.modeles.length){toast("Aucun modèle — créez-en un dans Réglages");return;}
+function mdlWrite(bid,lid){seedModeles();if(!DB.modeles||!DB.modeles.length){toast("Aucun modèle — créez-en un dans Réglages");return;}
  openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>✉️ Écrire au locataire</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
  +"<div style='font-size:12px;color:var(--gris);margin:6px 0'>Choisissez un modèle — {loc}, {bien} et {mail} seront remplacés automatiquement.</div>"
  +DB.modeles.map((mo,i)=>"<button class='btn grand' style='margin-top:6px;text-align:left' onclick=\"mdlSend("+i+",'"+bid+"','"+lid+"')\">"+esc(mo.titre)+"</button>").join(""));}
