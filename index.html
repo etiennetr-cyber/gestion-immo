@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.9.1";
+const VERSION="0.10.0";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -150,6 +150,12 @@ function echeances(){
   const d=new Date(b.bail);let nd=new Date(auj.getFullYear(),d.getMonth(),d.getDate());if(nd<auj)nd=new Date(auj.getFullYear()+1,d.getMonth(),d.getDate());out.push({d:nd,t:"Révision "+(b.revisionIRL==="ILAT"?"ILAT":"IRL "+b.revisionIRL)+" — "+b.nom,c:"red",b:b.id});});
  DB.locataires.forEach(lo=>{const bn=DB.biens.find(x=>x.id===lo.bienId);if(!bn||String(lo.statut||"").indexOf("en place")<0)return;
   if(!lo.assur){out.push({d:new Date(auj.getFullYear(),auj.getMonth(),auj.getDate()),t:"Date d’assurance manquante — "+bn.nom,c:"yellow",b:bn.id});return;}const a=new Date(lo.assur);let nd=new Date(Y,a.getMonth(),a.getDate());if(nd<auj)nd=new Date(Y+1,a.getMonth(),a.getDate());let rd=new Date(nd.getTime()-30*864e5);if(rd<auj)rd=new Date(auj.getFullYear(),auj.getMonth(),auj.getDate());out.push({d:rd,t:"Relance assurance locataire — "+bn.nom,c:(nd-auj)<15*864e5?"red":"orange",b:bn.id});});
+ const dRef=new Date(auj.getFullYear(),auj.getMonth(),auj.getDate());
+ const lastEau={};(DB.releves||[]).forEach(r=>{if(r.fluide!=="eau")return;const bn2=DB.biens.find(x=>x.id===r.bien);if(!bn2)return;if(bn2.statut!=="Copro"&&!bn2.syndic)return;if(!lastEau[r.bien]||String(lastEau[r.bien].date||"")<String(r.date||""))lastEau[r.bien]=r;});
+ Object.keys(lastEau).forEach(bid2=>{const bn2=DB.biens.find(x=>x.id===bid2);if(!bn2)return;const nd=new Date(lastEau[bid2].date);nd.setMonth(nd.getMonth()+6);
+  const late=nd<dRef;out.push({d:late?dRef:nd,t:"Relevés compteurs d'eau à transmettre au syndic — "+bn2.nom,c:late?"red":"orange",b:bn2.id});});
+ (DB.actions||[]).forEach(a=>{if(a.etat==="fait"||!a.bien)return;if(a.eche!=="Urgent"&&a.eche!=="0 à 1 an")return;const bn2=DB.biens.find(x=>x.id===a.bien);if(!bn2)return;
+  out.push({d:dRef,t:"Plan d'actions "+(a.eche==="Urgent"?"(urgent) ":"")+"— "+String(a.libelle||"").slice(0,42),c:a.eche==="Urgent"?"red":"yellow",b:a.bien});});
  [[8,30],[11,30]].forEach(m=>out.push({d:new Date(Y,m[0],m[1]),t:"Charges copro trimestrielles",c:"orange"}));
  out.push({d:new Date(Y,9,15),t:"Taxe foncière — avis à déposer",c:"yellow"});
  out.push({d:new Date(Y,4,30),t:"Déclaration impôts (2042/2044/2072)",c:"green"});
@@ -318,7 +324,7 @@ function ficheBien(){
   <button class="btn" style="background:#7c3aed" onclick="vueEDL('${bienId}','sortant')">📷 EDL sortant</button>
   <button class="btn" style="background:#0891b2" onclick="importModal('${bienId}')">📥 Importer un document</button>
   ${DB.edls.some(e=>e.bien===bienId)?`<button class="btn gr" onclick="view='edlliste';render()">📂 EDL enregistrés (${DB.edls.filter(e=>e.bien===bienId).length})</button>`:""}</div>
- ${mvHtml(bienId)}`;}
+ ${relHtml(bienId)}${actHtml(bienId)}${mvHtml(bienId)}`;}
 
 let formDep={};
 function vueDep(bid){view="dep";formDep={bien:bid||"",date:new Date().toISOString().slice(0,10),rubrique:"Entretien / réparations"};render();}
@@ -477,6 +483,81 @@ async function kdPull(){const cfg=kdCfg();if(!kdTok()||!cfg.did){toast("⚠️ k
   if(!confirm("Remplacer la base locale par la version kDrive ("+d.biens.length+" biens) ?"))return;
   const kd=DB.kd;DB=Object.assign({},d);if(kd)DB.kd=kd;save();render();toast("⬇️ Base récupérée depuis kDrive ✓");
  }catch(e){toast("⚠️ Récup kDrive : "+e.message);}}
+function relHtml(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return"";
+ const rel=(DB.releves||[]).filter(r=>r.bien===bid);
+ const cms=[...new Set(rel.map(r=>r.compteur).filter(Boolean))];
+ let h="<div class='card'><b>📊 Compteurs & relevés</b>";
+ if(!cms.length)h+="<div style='font-size:12px;color:var(--gris)'>Aucun relevé. Ajoute un relevé (eau, gaz, électricité) pour démarrer l'historique.</div>";
+ cms.forEach(cm=>{const l=rel.filter(r=>r.compteur===cm).sort((a,c)=>(a.date||"").localeCompare(c.date||""));
+  const last=l[l.length-1];
+  h+="<h3>"+esc(cm)+(last?" — dernier index <b>"+last.indice+"</b> le "+fmtD(last.date):"")+"</h3>";
+  h+=l.map(rr=>{const ix=(DB.releves||[]).indexOf(rr);const prev=l[l.indexOf(rr)-1];const d=prev?Math.round((rr.indice-prev.indice)*100)/100:null;
+   return "<div class='kv'><span>"+fmtD(rr.date)+" · <b>"+rr.indice+"</b>"+(d!=null?" <small style='font-weight:400;color:var(--gris)'>(+"+d+")</small>":"")+"</span><span><button class='btn' style='padding:2px 8px' onclick=\"relModal('"+bid+"',"+ix+")\">✎</button> <button class='btn r' style='padding:2px 8px' onclick=\"relDel('"+bid+"',"+ix+")\">🗑</button></span></div>";}).reverse().join("");
+ });
+ h+="<button class='btn g grand' onclick=\"relModal('"+bid+"','new')\">＋ Ajouter un relevé</button>";
+ if(rel.some(r=>r.fluide==="eau")&&(b.syndic||b.statut==="Copro"))h+="<button class='btn grand' onclick=\"relSyndic('"+bid+"')\">✉️ Transmettre les relevés d'eau au syndic</button>";
+ return h+"</div>";}
+function relModal(bid,i){const rel=DB.releves||[];const r=(i!=="new"&&i>=0)?rel[i]:null;
+ const cms=[...new Set(rel.filter(x=>x.bien===bid).map(x=>x.compteur).filter(Boolean))];
+ openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>"+(r?"✎ Modifier le relevé":"＋ Nouveau relevé")+"</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +"<label>Compteur</label><select id='rl_cm' onchange=\"document.getElementById('rl_nc').style.display=this.value==='__new'?'block':'none'\"><option value='__new'>＋ Nouveau compteur</option>"+cms.map(c=>"<option value='"+esc(c)+"'"+((r&&r.compteur)===c?" selected":"")+">"+esc(c)+"</option>").join("")+"</select>"
+ +"<input id='rl_nc' placeholder='Nom / n° du compteur (ex. Eau résidence, 12CA155743)' style='display:none'>"
+ +"<label>Fluide</label><select id='rl_fl'>"+["eau","gaz","électricité","autre"].map(f=>"<option"+((r&&r.fluide)===f?" selected":"")+">"+f+"</option>").join("")+"</select>"
+ +fld("Date du relevé",r?r.date:new Date().toISOString().slice(0,10),"rl_dt","date")
+ +fld("Index du compteur",r?r.indice:"","rl_ix")
+ +"<label>Notes</label><textarea id='rl_no' rows='2'>"+esc(r&&r.notes)+"</textarea>"
+ +"<button class='btn g grand' onclick=\"relSave('"+bid+"',"+(r?i:-1)+")\">💾 Enregistrer</button>"+(r?"<button class='btn r grand' onclick=\"relDel('"+bid+"',"+i+")\">🗑 Supprimer</button>":""));
+ document.getElementById("rl_fl").value=(r&&r.fluide)||"eau";}
+function relSave(bid,i){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};
+ const cmSel=document.getElementById("rl_cm").value;
+ const cm=cmSel==="__new"?(v("rl_nc")||"Compteur"):cmSel;
+ const ix=parseFloat(v("rl_ix").replace(",","."));
+ if(isNaN(ix)){toast("Index invalide");return;}
+ const e={bien:bid,compteur:cm,fluide:document.getElementById("rl_fl").value,date:v("rl_dt")||new Date().toISOString().slice(0,10),indice:ix,notes:v("rl_no")};
+ if(!DB.releves)DB.releves=[];
+ if(i>=0)DB.releves[i]=e;else DB.releves.push(e);
+ save();closeModal();render();toast("Relevé enregistré ✓");}
+function relDel(bid,i){if(!confirm("Supprimer ce relevé ?"))return;DB.releves.splice(i,1);save();closeModal();render();toast("Relevé supprimé");}
+function relSyndic(bid){const b=DB.biens.find(x=>x.id===bid);const s=b.syndic||{};
+ const rel=(DB.releves||[]).filter(r=>r.bien===bid&&r.fluide==="eau");
+ const cms=[...new Set(rel.map(r=>r.compteur))];
+ const corps="Bonjour,\n\nVeuillez trouver ci-dessous les derniers relevés des compteurs d'eau ("+b.nom+") :\n\n"+cms.map(c=>{const l=rel.filter(r=>r.compteur===c).sort((a,x)=>(a.date||"").localeCompare(x.date||""));const last=l[l.length-1];return "- "+c+" : index "+last.indice+" au "+fmtD(last.date);}).join("\n")+"\n\nCordialement,\n"+(DB.proprio||"Le bailleur");
+ if(!s.mail){toast("⚠️ Pas d'email syndic — complète la fiche syndic");syndicModal(bid);return;}
+ window.location.href="mailto:"+s.mail+"?subject="+encodeURIComponent("Relevés compteurs d'eau — "+b.nom)+"&body="+encodeURIComponent(corps);}
+function actHtml(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return"";
+ const acts=(DB.actions||[]).filter(a=>a.bien===bid);
+ if(!acts.length)return"";
+ const fait=acts.filter(a=>a.etat==="fait").length;
+ const pr=n=>"⭐".repeat(Math.max(1,Math.min(3,+n||1)));
+ const et=a=>a.etat==="fait"?"<span class='pill ok'>Fait</span>":a.etat==="cours"?"<span class='pill b'>En cours</span>":"<span class='pill w'>À faire</span>";
+ const ord={Urgent:0,"0 à 1 an":1,"1 à 5 ans":2,"5 à 10 ans":3};
+ acts.sort((a,c)=>((a.etat==="fait")-(c.etat==="fait"))||(((ord[a.eche]!==undefined?ord[a.eche]:9)-(ord[c.eche]!==undefined?ord[c.eche]:9)))||(((+c.prio||1)-(+a.prio||1)))||(((+a.num||99)-(+c.num||99))));
+ let h="<div class='card'><b>🗂️ Plan d'actions travaux — "+fait+"/"+acts.length+" fait(s)</b>";
+ h+=acts.map(a=>{const ai=(DB.actions||[]).indexOf(a);
+  return "<div class='kv'><span>"+pr(a.prio)+" <b>"+esc(a.libelle)+"</b> <small style='font-weight:400;color:var(--gris)'>· "+esc(a.type||"")+" · "+esc(a.eche||"")+" · "+((a.cmin||a.cmax)?(a.cmin||0)+"-"+(a.cmax||0)+" €":"—")+"</small></span><span>"+et(a)+" <button class='btn' style='padding:2px 8px' onclick='actCycle("+ai+")'>↻</button><button class='btn' style='padding:2px 8px' onclick=\"actModal('"+bid+"',"+ai+")\">✎</button></span></div>";}).join("");
+ h+="<button class='btn g grand' onclick=\"actModal('"+bid+"','new')\">＋ Ajouter une action</button></div>";
+ return h;}
+function actModal(bid,i){const acts=DB.actions||[];const a=(i!=="new"&&i>=0)?acts[i]:null;
+ const echs=["Urgent","0 à 1 an","1 à 5 ans","5 à 10 ans"];
+ openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>"+(a?"✎ Modifier l'action":"＋ Nouvelle action")+"</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +fld("Libellé des travaux",a&&a.libelle,"af_li")+fld("Type",a&&a.type,"af_ty")+fld("Catégorie",a&&a.cat,"af_ca")
+ +"<label>Priorité</label><select id='af_pr'>"+[1,2,3].map(p=>"<option value='"+p+"'"+(((a&&+a.prio)||2)===p?" selected":"")+">"+"⭐".repeat(p)+"</option>").join("")+"</select>"
+ +fld("Ouvrage concerné",a&&a.ouvrage,"af_ou")
+ +"<label>Échéance théorique</label><select id='af_ec'>"+echs.map(e=>"<option"+((a&&a.eche)===e?" selected":"")+">"+e+"</option>").join("")+"</select>"
+ +fld("Coût estimé min (€)",a&&a.cmin,"af_c1")+fld("Coût estimé max (€)",a&&a.cmax,"af_c2")
+ +"<label>État</label><select id='af_st'><option value='a_faire'"+(!a||a.etat==="a_faire"?" selected":"")+">À faire</option><option value='cours'"+(a&&a.etat==="cours"?" selected":"")+">En cours</option><option value='fait'"+(a&&a.etat==="fait"?" selected":"")+">Fait</option></select>"
+ +"<label>Notes (DPE, gain énergétique, devis…)</label><textarea id='af_no' rows='2'>"+esc(a&&a.notes)+"</textarea>"
+ +"<button class='btn g grand' onclick=\"actSave('"+bid+"',"+(a?i:-1)+")\">💾 Enregistrer</button>"+(a?"<button class='btn r grand' onclick=\"actDel('"+bid+"',"+i+")\">🗑 Supprimer</button>":""));}
+function actSave(bid,i){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};
+ const li=v("af_li");if(!li){toast("Libellé obligatoire");return;}
+ if(!DB.actions)DB.actions=[];
+ const e={bien:bid,libelle:li,type:v("af_ty"),cat:v("af_ca"),prio:+document.getElementById("af_pr").value,ouvrage:v("af_ou"),eche:document.getElementById("af_ec").value,cmin:parseFloat(v("af_c1").replace(",","."))||0,cmax:parseFloat(v("af_c2").replace(",","."))||0,etat:document.getElementById("af_st").value,notes:v("af_no")};
+ if(i>=0)DB.actions[i]=e;else{e.num=Math.max(0,...DB.actions.map(x=>+x.num||0))+1;DB.actions.push(e);}
+ save();closeModal();render();toast("Action enregistrée ✓");}
+function actCycle(i){const a=DB.actions[i];if(!a)return;
+ a.etat=a.etat==="a_faire"?"cours":a.etat==="cours"?"fait":"a_faire";
+ save();render();toast("Action : "+(a.etat==="fait"?"faite ✓":a.etat==="cours"?"en cours":"à faire"));}
+function actDel(bid,i){if(!confirm("Supprimer cette action ?"))return;DB.actions.splice(i,1);save();closeModal();render();toast("Action supprimée");}
 let quitIdx=null;
 function voirQuit(i){quitIdx=i;view="quit";render();}
 function quittance(){const q=DB.quittances[quitIdx==null?DB.quittances.length-1:quitIdx],b=DB.biens.find(x=>x.id===q.bien),d=new Date().toLocaleDateString("fr-FR");
@@ -816,8 +897,10 @@ function doImportMode(fusion){const j=pendingImport;if(!j)return;
   const haveE=new Set(DB.edls.map(x=>JSON.stringify(x)));(j.edls||[]).forEach(x=>{if(!haveE.has(JSON.stringify(x)))DB.edls.push(x);});
   if(!DB.notes)DB.notes=[];(j.notes||[]).forEach(x=>{if(!DB.notes.some(n=>JSON.stringify(n)===JSON.stringify(x)))DB.notes.push(x);});
   if(!DB.modeles)DB.modeles=[];(j.modeles||[]).forEach(x=>{if(!DB.modeles.some(mo=>mo.id===x.id))DB.modeles.push(x);});
+  if(!DB.releves)DB.releves=[];(j.releves||[]).forEach(x=>{if(!DB.releves.some(rl=>rl.bien===x.bien&&rl.compteur===x.compteur&&rl.date===x.date))DB.releves.push(x);});
+  if(!DB.actions)DB.actions=[];(j.actions||[]).forEach(x=>{if(!DB.actions.some(ac=>ac.bien===x.bien&&(ac.num===x.num||ac.libelle===x.libelle)))DB.actions.push(x);});
   toast("Fusion effectuée ✓ (données ajoutées sans doublons)");
- }else{DB=j;if(!DB.edls)DB.edls=[];if(!DB.locataires)DB.locataires=[];if(!DB.modeles)DB.modeles=[];toast("Base remplacée ✓ (exemple fictif supprimé)");}
+ }else{DB=j;if(!DB.edls)DB.edls=[];if(!DB.locataires)DB.locataires=[];if(!DB.modeles)DB.modeles=[];if(!DB.releves)DB.releves=[];if(!DB.actions)DB.actions=[];toast("Base remplacée ✓ (exemple fictif supprimé)");}
  pendingImport=null;save();closeModal();view="accueil";render();}
 
 function demoData(){
