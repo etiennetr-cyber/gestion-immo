@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.5.9";
+const VERSION="0.6.0";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -319,15 +319,15 @@ function formDepHtml(){
   <h3>Autre fournisseur</h3>
   <input list="fourList" value="${(formDep.fournisseur||"").replace(/"/g,"&quot;")}" onchange="formDep.fournisseur=this.value" placeholder="Tapez ou choisissez — mémorisé pour la prochaine fois">
   <datalist id="fourList">${[...new Set(DB.depenses.map(d=>d.fournisseur).filter(Boolean))].sort().map(f=>`<option value="${f.replace(/"/g,"&quot;")}">`).join("")}</datalist>
-  <label>Logement</label><select onchange="formDep.bien=this.value">
+  <label>Logement</label><select onchange="formDep.bien=this.value;render()">
   <option value="">— choisir —</option>${DB.biens.map(b=>`<option value="${b.id}" ${formDep.bien===b.id?"selected":""}>${b.nom}</option>`).join("")}</select>
   <label>Date</label>
   <input type="date" value="${formDep.date}" onchange="formDep.date=this.value">
   <label>Rubrique fiscale (2042/2044/2072)</label>
   <select id="rub">${RUBRIQUES.map(r=>`<option ${formDep.rubrique===r?"selected":""}>${r}</option>`).join("")}</select>
   <button class="btn o grand" onclick="saveDep()">Saisir le montant ➖</button></div>
- <div class="card"><b>Dernières dépenses</b>
- ${DB.depenses.slice(-12).reverse().map(d=>{const b=DB.biens.find(x=>x.id===d.bien);return `<div class="kv"><span>${fmtD(d.date)} · ${b?b.nom:"—"} · ${(d.fournisseur||d.desc||"").slice(0,26)}</span><span class="neg">−${eur(d.montant)}</span></div>`}).join("")}</div>`;}
+ <div class="card"><b>${formDep.bien?"Dépenses du logement":"Dernières dépenses"}</b>
+ ${(formDep.bien?DB.depenses.filter(d=>d.bien===formDep.bien):DB.depenses).slice().sort((a,c)=>(c.date||"").localeCompare(a.date||"")).slice(0,12).map(d=>{const b=DB.biens.find(x=>x.id===d.bien);return `<div class="kv"><span>${fmtD(d.date)} · ${b?b.nom:"—"} · ${(d.fournisseur||d.desc||"").slice(0,26)}</span><span class="neg">−${eur(d.montant)}</span></div>`}).join("")}</div>`;}
 
 function vueRec(bid){view="rec";formDep={bien:bid||"",date:new Date().toISOString().slice(0,10)};render();}
 function saveRec(){
@@ -363,11 +363,11 @@ function saveTrv(){const t=prompt("Intitulé du travail ?","");if(!t)return;
  save();render();}
 function trvHtml(){return `<button class="ret" onclick="go('accueil')">←</button>
  <div class="card"><b>Travaux</b>
- <label>Logement</label><select id="rb3"><option value="">—</option>${DB.biens.map(b=>`<option value="${b.id}" ${formTrv.bien===b.id?"selected":""}>${b.nom}</option>`).join("")}</select>
+ <label>Logement</label><select id="rb3" onchange="formTrv.bien=this.value;render()"><option value="">Tous les logements</option>${DB.biens.map(b=>`<option value="${b.id}" ${formTrv.bien===b.id?"selected":""}>${b.nom}</option>`).join("")}</select>
  <button class="btn grand" onclick="formTrv.etat='planifie';saveTrv()">🔧 Planifier un travail</button>
  <button class="btn g grand" onclick="formTrv.etat='realise';saveTrv()">✅ Travail réalisé (facture intégrée)</button></div>
- ${DB.travaux.length?`<div class="card"><b>Suivi</b>${DB.travaux.map((t,i)=>{const b=DB.biens.find(x=>x.id===t.bien);
-  return `<div class="kv"><span>${t.etat==="planifie"?"🔧":"✅"} ${t.titre} · ${b?b.nom:"—"}</span>
+ ${DB.travaux.length?`<div class="card"><b>Suivi</b>${DB.travaux.map((t,i)=>({t,i})).filter(o=>!formTrv.bien||o.t.bien===formTrv.bien).sort((a,c)=>(c.t.date||"").localeCompare(a.t.date||"")).map(o=>{const t=o.t,i=o.i;const b=DB.biens.find(x=>x.id===t.bien);
+  return `<div class="kv"><span>${t.etat==="planifie"?"🔧":"✅"} ${t.titre} · ${b?b.nom:"—"} · ${fmtD(t.date)}</span>
   <span>${t.etat==="planifie"? `<button class="btn" style="padding:4px 8px" onclick="DB.travaux[${i}].etat='realise';save();render()">Facture reçue → réalisé</button>`:`<span class="pill ok">Réalisé</span>`}</span></div>`}).join("")}</div>`:""}`;}
 
 /* ---- EDL (photos + signature), documents séparés en mode Cozy ---- */
