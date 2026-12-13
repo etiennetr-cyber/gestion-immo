@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.10.4";
+const VERSION="0.10.5";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -525,7 +525,7 @@ function relSyndic(bid){const b=DB.biens.find(x=>x.id===bid);const s=b.syndic||{
  const cms=[...new Set(rel.map(r=>r.compteur))];
  const corps="Bonjour,\n\nVeuillez trouver ci-dessous les derniers relevés des compteurs d'eau ("+b.nom+") :\n\n"+cms.map(c=>{const l=rel.filter(r=>r.compteur===c).sort((a,x)=>(a.date||"").localeCompare(x.date||""));const last=l[l.length-1];return "- "+c+" : index "+last.indice+" au "+fmtD(last.date);}).join("\n")+"\n\nCordialement,\n"+(DB.proprio||"Le bailleur");
  if(!s.mail){toast("⚠️ Pas d'email syndic — complète la fiche syndic");syndicModal(bid);return;}
- window.location.href="mailto:"+s.mail+"?subject="+encodeURIComponent("Relevés compteurs d'eau — "+b.nom)+"&body="+encodeURIComponent(corps);}
+ mailTo(s.mail,"Relevés compteurs d'eau — "+b.nom,corps);}
 function actHtml(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return"";
  const acts=(DB.actions||[]).filter(a=>a.bien===bid);
  if(!acts.length)return"";
@@ -560,6 +560,15 @@ function actCycle(i){const a=DB.actions[i];if(!a)return;
  a.etat=a.etat==="a_faire"?"cours":a.etat==="cours"?"fait":"a_faire";
  save();render();toast("Action : "+(a.etat==="fait"?"faite ✓":a.etat==="cours"?"en cours":"à faire"));}
 function actDel(bid,i){if(!confirm("Supprimer cette action ?"))return;DB.actions.splice(i,1);save();closeModal();render();toast("Action supprimée");}
+function mailTo(mail,sujet,corps){corps=String(corps||"");
+ const go=()=>{window.location.href="mailto:"+mail+"?subject="+encodeURIComponent(sujet||"")+"&body="+encodeURIComponent(corps);};
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(corps).then(()=>{toast("Corps du mail copié ✓ — colle-le (Ctrl+V) si le corps du mail ouvert est vide");go();},()=>{mailModal(corps);go();});}
+ else{mailModal(corps);go();}}
+function mailModal(corps){openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>✉️ Corps du mail</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +"<div style='font-size:12px;color:var(--gris);margin:6px 0'>Certaines applications mail vident le corps des longs mails — le texte est ci-dessous, copie-le puis colle-le dans le mail :</div>"
+ +"<textarea id='mm_tx' rows='10'>"+esc(corps)+"</textarea>"
+ +"<button class='btn g grand' onclick=\"var t=document.getElementById('mm_tx');t.select();try{navigator.clipboard.writeText(t.value)}catch(e){document.execCommand('copy')};toast('Corps copié ✓')\">📋 Copier le texte</button>");}
+function mailAttr(mail,sujet,corps){return ("mailTo("+JSON.stringify(String(mail))+","+JSON.stringify(String(sujet))+","+JSON.stringify(String(corps))+")").replace(/'/g,"&#39;");}
 let quitIdx=null;
 function voirQuit(i){quitIdx=i;view="quit";render();}
 function quittance(){const q=DB.quittances[quitIdx==null?DB.quittances.length-1:quitIdx],b=DB.biens.find(x=>x.id===q.bien),d=new Date().toLocaleDateString("fr-FR");
@@ -576,7 +585,7 @@ sous réserve de tous mes droits.
 Quittance établie le ${d}. Signée électroniquement par le bailleur.</div>
  <button class="btn" onclick="docWordQuit()">📄 Word</button>
  <button class="btn" onclick="window.print()">🖨️ PDF</button>
- ${lm?`<a class="btn" href="mailto:${lm}?subject=${encodeURIComponent("Quittance de loyer — "+q.mois)}&body=${encodeURIComponent("Bonjour,\n\nVeuillez trouver ci-joint la quittance de loyer relative à "+q.mois+" ("+eur(q.montant)+" CC).\n\nCordialement,\nLe bailleur")}">✉️ Envoyer par mail</a>`:""}
+ ${lm?`<button class="btn" onclick="${mailAttr(lm,"Quittance de loyer — "+q.mois,"Bonjour,\n\nVeuillez trouver ci-joint la quittance de loyer relative à "+q.mois+" ("+eur(q.montant)+" CC).\n\nCordialement,\nLe bailleur")}">✉️ Envoyer par mail</button>`:""}
  <button class="btn gr" onclick="quitIdx=null;go('accueil')">Terminer</button></div>`;}
 
 let formTrv={};
@@ -875,7 +884,7 @@ function mdlWrite(bid,lid){if(!DB.modeles||!DB.modeles.length){toast("Aucun mod�
 function mdlSend(i,bid,lid){const mo=DB.modeles[i];const l=DB.locataires.find(x=>x.id===lid);const bn=DB.biens.find(x=>x.id===bid);
  if(!l||!l.mail){toast("⚠️ Pas d'email renseigné pour ce locataire — complète sa fiche");return;}
  const corps=String(mo.corps||"").replace(/\{loc\}/g,l.nom||"").replace(/\{bien\}/g,bn?bn.nom:"").replace(/\{mail\}/g,l.mail||"");
- window.location.href="mailto:"+l.mail+"?subject="+encodeURIComponent(mo.titre||"")+"&body="+encodeURIComponent(corps);}
+ mailTo(l.mail,mo.titre||"",corps);}
 function mdlExport(){const a=document.createElement("a");
  a.href=URL.createObjectURL(new Blob([JSON.stringify(DB.modeles||[],null,1)],{type:"application/json"}));
  a.download="modeles-mails-immo.json";a.click();toast("Modèles exportés ✓ ("+(DB.modeles||[]).length+")");}
@@ -894,7 +903,7 @@ function assurHtml(bid){const bn=DB.biens.find(x=>x.id===bid);
  if(!bn||!loc)return "";
  const mo=getModele("assur");
  const corps=String(mo.corps||"").replace(/\{loc\}/g,loc.nom||"locataire").replace(/\{bien\}/g,bn.nom).replace(/\{mail\}/g,loc.mail||"");
- const btn=loc.mail?"<a class='btn' style='margin-top:6px' href='mailto:"+loc.mail+"?subject="+encodeURIComponent("Assurance des risques locatifs — "+bn.nom)+"&body="+encodeURIComponent(corps)+"'>✉️ Envoyer la demande d'attestation (modèle « "+esc(mo.titre)+" »)</a>":"<div style='font-size:12px;color:#b91c1c'>⚠️ Pas d'email renseigné pour ce locataire — complète sa fiche.</div>";
+ const btn=loc.mail?"<button class='btn' style='margin-top:6px' onclick='"+mailAttr(loc.mail,"Assurance des risques locatifs — "+bn.nom,corps)+"'>✉️ Envoyer la demande d'attestation (modèle « "+esc(mo.titre)+" »)</button>":"<div style='font-size:12px;color:#b91c1c'>⚠️ Pas d'email renseigné pour ce locataire — complète sa fiche.</div>";
  const comp=loc.comp?" · Compagnie : <b>"+esc(loc.comp)+"</b>":"";
  if(!loc.assur)return "<div class='card' style='background:#fef2f2'><b>🛡️ Assurance locataire : non renseignée</b><div style='font-size:12px'>Aucune date d'attestation pour "+esc(loc.nom||"le locataire")+". Demande le certificat par mail, puis renseigne la date anniversaire dans sa fiche pour activer le rappel annuel.</div>"+btn+"</div>";
  const auj=new Date();const a=new Date(loc.assur);
