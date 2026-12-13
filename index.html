@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.6.2";
+const VERSION="0.6.3";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -298,6 +298,7 @@ function ficheBien(){
   <button class="btn o" onclick="vueDep('${bienId}')">➖ Dépense ici</button>
   <button class="btn g" onclick="vueRec('${bienId}')">➕ Recette ici</button>
   <button class="btn gr" onclick="vueTrv('${bienId}')">🔧 Travaux</button>
+  <button class="btn" onclick="docWordBail('${bienId}')">📄 Bail (trame Word)</button>
   <button class="btn gr" onclick="view='edlref';render()">${b.edlRef?"📖 EDL entrant de référence (déroulé)":"📖 Enregistrer l'EDL entrant de référence"}</button>
   <button class="btn" style="background:#7c3aed" onclick="vueEDL('${bienId}','entrant')">📷 EDL entrant</button>
   <button class="btn" style="background:#7c3aed" onclick="vueEDL('${bienId}','sortant')">📷 EDL sortant</button>
@@ -523,6 +524,26 @@ function adminHtml(){
  <div class="card"><b>☁️ Synchronisation Cozy</b>
   ${INJ?'<div style="font-size:12px">App installée via le store Cozy ✓ synchronisation native</div>':OA?`<div class="kv"><span>Connecté à</span><span style="font-weight:400">${OA.domain}</span></div><button class="btn r" onclick="decoCozy();location.reload()">Se déconnecter</button>`:`<div style="font-size:12px;color:var(--gris)">Mode local (données dans ce navigateur). Connectez votre Cozy pour synchroniser tous vos appareils.</div><button class="btn" onclick="connectCozy()">☁️ Se connecter à mon Cozy</button>`}</div>
  <div class="card"><b>🚧 Prochaines briques</b><div style="font-size:12px;line-height:1.8">Publication registre Cozy · Génération PDF/DOCX · Imports PDF/Word · Agenda Google/Apple · IRL INSEE · Module syndics · Archivage Twake Drive</div></div></div></div>`;}
+function docWordBail(bid){
+ const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ const corps="<h2 style='text-align:center'>CONTRAT DE LOCATION — "+esc(b.nom)+"</h2>"
+ +"<h3>Entre les soussignés</h3><p>LE BAILLEUR : M./Mme ……………………………………, demeurant à ……………………………………<br>ET LE LOCATAIRE : M./Mme ……………………………………, demeurant à ……………………………………</p>"
+ +"<h3>Loi applicable</h3><p>Le présent contrat est soumis aux dispositions de la <b>loi n°89-462 du 6 juillet 1989</b> tendant à améliorer les rapports locatifs, ainsi qu’aux articles 1709 et suivants du Code civil, et est établi conformément au contrat type issu du <b>décret n°2026-596 du 6 juillet 2026</b>, applicable aux contrats conclus ou renouvelés à compter du <b>1er octobre 2026</b>.</p>"
+ +"<h3>Destination du bail</h3><p>Le bailleur loue au locataire le logement à destination d’habitation en tant que résidence principale.</p>"
+ +"<h3>Adresse du logement</h3><p>"+esc(b.nom)+" — description, surface et composition : …………………………</p>"
+ +"<h3>Durée du contrat</h3><p>Conclu pour une durée de <b>3 ans</b> (location vide) ou <b>1 an</b> (location meublée), renouvelable par tacite reconduction. Prise d’effet : le ………………</p>"
+ +"<h3>Montant du loyer et des charges</h3><p>Loyer mensuel : <b>"+(b.loyer?eur(b.loyer)+" HC":"……… € HC")+"</b>. Charges forfaitaires : <b>"+(b.charges?eur(b.charges):"……… €")+"</b> par mois (eau, charges communes, provision taxe d’enlèvement des ordures ménagères). Payables entre le 1er et le 5 de chaque mois. Révision annuelle à la date anniversaire selon l’IRL (INSEE) du dernier trimestre connu.</p>"
+ +"<h3>Dépôt de garantie</h3><p>……… € (1 mois de loyer HC en location vide, 2 mois en meublé), restitué sous 1 mois après l’état des lieux de sortie, ou 2 mois maximum en cas de dégradations constatées.</p>"
+ +"<h3>Clause résolutoire — impayés (obligatoire, décret n°2026-596)</h3><p>En cas de défaut de paiement du loyer ou des charges aux termes convenus, ou de non-versement du dépôt de garantie, le bail sera résilié de plein droit. Cette clause ne produira effet que <b>six semaines</b> après la date d’un commandement de payer demeuré infructueux. Une décision de justice demeure nécessaire pour l’expulsion du locataire.</p>"
+ +"<h3>Autres clauses résolutoires (possibles)</h3><p>— Défaut d’assurance des risques locatifs : résiliation de plein droit un mois après un commandement demeuré infructueux.<br>— Troubles de voisinage constatés par une décision de justice passée en force de chose jugée.<br>— Non-respect de la servitude de résidence principale instituée par le PLU.</p>"
+ +"<h3>Résidence principale (mention art. L.151-14-1 du code de l’urbanisme)</h3><p>Si la commune a institué, pour toute nouvelle construction, une servitude de résidence principale, le logement est réservé à l’usage de résidence principale.</p>"
+ +"<h3>Coordonnées téléphoniques (facultatif)</h3><p>Bailleur : ………………  ·  Locataire : ………………</p>"
+ +"<h3>Forme du congé, durée du préavis</h3><p>Par le locataire : à tout moment, préavis d’un mois. Par le bailleur : à l’expiration du bail ou de ses renouvellements, préavis de 6 mois ; refus de renouvellement motivé par reprise, vente ou motif légitime et sérieux, notifié 3 mois avant l’expiration. Congé signifié par LRAR ou acte d’huissier.</p>"
+ +"<h3>Clause pénale</h3><p>À défaut de libérer les lieux à la date convenue, le locataire devra payer au bailleur une somme égale à 20 % des sommes dues, sans que ce paiement le dispense du règlement des sommes impayées et des frais de recouvrement.</p>"
+ +"<h3>Mise à disposition de meubles et électroménager</h3><p>Le bailleur met à disposition, à titre gratuit, les meubles et appareils listés en annexe 1. Ils restent sa propriété et seront restitués en fin de bail dans leur état initial, hors usure normale. Toute panne ou dégradation sera signalée sous 48 h.</p>"
+ +"<h3>Annexes</h3><p>1. Inventaire des meubles · 2. État des lieux d’entrée · 3. DPE · 4. Notice d’information · 5. Attestation d’assurance des risques locatifs (à fournir avant l’entrée dans les lieux)</p>"
+ +"<p><br>Fait à Toulon, le ………………, en deux exemplaires.<br><br>Le Bailleur : ……………… &nbsp;&nbsp; Le Locataire : ………………</p>";
+ docWord("Bail_"+b.nom,corps);}
 function docWord(nom,corps){
  const a=document.createElement("a");
  a.href=URL.createObjectURL(new Blob(["\ufeff<html><head><meta charset='UTF-8'></head><body style='font-family:Calibri,Arial,sans-serif'>"+corps+"</body></html>"],{type:"application/msword"}));
