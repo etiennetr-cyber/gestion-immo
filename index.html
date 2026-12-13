@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.7.4";
+const VERSION="0.7.5";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -210,10 +210,10 @@ function syndicSave(id){
 function locModal(bid){
  const b=DB.biens.find(x=>x.id===bid);
  const ls=DB.locataires.filter(l=>l.bienId===bid);
- const cur=ls.find(l=>l.nom===b.loc)||ls.find(l=>String(l.statut||"").includes("en place"))||null;
+ const enp=ls.filter(l=>String(l.statut||"").includes("en place"));const cur=enp[0]||null;
  let h='<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">👤 Locataire</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>';
- h+=cur?locShow(cur):'<div style="font-size:13px;color:var(--gris);margin:8px 0">Aucune fiche locataire enregistrée pour ce logement.</div>';
- if(ls.filter(l=>l!==cur).length)h+='<h3>Historique du logement</h3>'+ls.filter(l=>l!==cur).map(l=>'<div class="kv"><span>'+esc(l.nom)+'</span><span style="font-weight:400;font-size:11px">'+esc(l.statut||"")+'</span></div>').join("");
+ h+=enp.length?enp.map(l=>locShow(l)+'<button class="btn" style="margin-top:4px" onclick="locForm(\''+bid+'\',\''+l.id+'\')">✎ Modifier cette fiche</button>').join('<hr style="border:none;border-top:1px solid #e5e7eb;margin:10px 0">'):'<div style="font-size:13px;color:var(--gris);margin:8px 0">Aucune fiche locataire enregistrée pour ce logement.</div>';
+ if(ls.filter(l=>!enp.includes(l)).length)h+='<h3>Historique du logement</h3>'+ls.filter(l=>!enp.includes(l)).map(l=>'<div class="kv"><span>'+esc(l.nom)+'</span><span style="font-weight:400;font-size:11px">'+esc(l.statut||"")+'</span></div>').join("");
  h+='<button class="btn g grand" onclick="locForm(\''+bid+'\',\''+(cur?cur.id:"new")+'\')">✎ '+(cur?"Modifier la fiche":"Créer la fiche")+'</button><button class="btn grand" onclick="locForm(\''+bid+'\',\'new\')">＋ Autre locataire</button>';
  openModal(h);}
 function locShow(l){
@@ -226,7 +226,7 @@ function locShow(l){
 function locForm(bid,lid){
  const l=lid==="new"?null:DB.locataires.find(x=>x.id===lid);
  openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>'+(l?"✎ Modifier":"＋ Nouveau")+' locataire</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
- +fld("Nom (NOM Prénom)",l&&l.nom,"lf_nom")+fld("Téléphone",l&&l.tel,"lf_tel")+fld("Email",l&&l.mail,"lf_mail")+fld("Date de naissance",l&&l.naissance,"lf_nai")+fld("Entrée",l&&l.entree,"lf_in","date")+fld("Sortie",l&&l.sortie,"lf_out","date")+fld("Garant / caution",l&&l.garant,"lf_gar")+fld("Assurance locataire (date anniversaire)",l&&l.assur,"lf_as","date")+fld("Statut",l&&l.statut,"lf_st")
+ +'<label>Logement</label><select id="lf_bid">'+DB.biens.map(x=>'<option value="'+x.id+'"'+(((l&&l.bienId)||bid)===x.id?' selected':'')+'>'+esc(x.nom)+'</option>').join('')+'</select>'+fld("Nom (NOM Prénom)",l&&l.nom,"lf_nom")+fld("Téléphone",l&&l.tel,"lf_tel")+fld("Email",l&&l.mail,"lf_mail")+fld("Date de naissance",l&&l.naissance,"lf_nai")+fld("Entrée",l&&l.entree,"lf_in","date")+fld("Sortie",l&&l.sortie,"lf_out","date")+fld("Garant / caution",l&&l.garant,"lf_gar")+fld("Assurance locataire (date anniversaire)",l&&l.assur,"lf_as","date")+fld("Statut",l&&l.statut,"lf_st")
  +'<label>Notes</label><textarea id="lf_no" rows="3">'+esc(l&&l.notes)+'</textarea>'
  +'<button class="btn g grand" onclick="locSave(\''+bid+'\',\''+lid+'\')">💾 Enregistrer</button>');}
 function locSave(bid,lid){
@@ -234,12 +234,14 @@ function locSave(bid,lid){
  if(!v("lf_nom")){toast("Nom obligatoire");return;}
  const vals={nom:v("lf_nom"),tel:v("lf_tel"),mail:v("lf_mail"),naissance:v("lf_nai"),entree:v("lf_in"),sortie:v("lf_out"),garant:v("lf_gar"),statut:v("lf_st")||"en place",assur:v("lf_as"),notes:v("lf_no")};
  if(vals.mail&&!/^\S+@\S+\.\S{2,}$/.test(vals.mail))toast("⚠️ Format d\'email inhabituel (attendu : nom@domaine.fr) — fiche enregistrée quand même");
- if(lid==="new"){DB.locataires.push(Object.assign({id:"l"+Date.now(),bienId:bid},vals));}
- else{Object.assign(DB.locataires.find(x=>x.id===lid),vals);}
- const b=DB.biens.find(x=>x.id===bid);
- const cur=DB.locataires.filter(x=>x.bienId===bid).find(x=>String(x.statut||"").includes("en place"));
- if(cur)b.loc=cur.nom;
- save();locModal(bid);render();toast("Locataire enregistré ✓");}
+ const nbid=v("lf_bid")||bid;
+ const obid=(lid==="new"?bid:((DB.locataires.find(x=>x.id===lid)||{}).bienId))||bid;
+ if(lid==="new"){DB.locataires.push(Object.assign({id:"l"+Date.now()+Math.floor(Math.random()*1e4),bienId:nbid},vals));}
+ else{const lo=DB.locataires.find(x=>x.id===lid);if(lo){Object.assign(lo,vals);lo.bienId=nbid;}}
+ [obid,nbid].filter((x,ix,arr)=>arr.indexOf(x)===ix).forEach(bid2=>{const bb=DB.biens.find(x=>x.id===bid2);if(!bb)return;
+  const noms=DB.locataires.filter(x=>x.bienId===bid2&&String(x.statut||"").includes("en place")).map(x=>x.nom).filter(Boolean);
+  bb.loc=noms.length?noms.join(" et "):"";});
+ save();locModal(nbid);render();toast("Locataire enregistré ✓");}
 let mvF={type:"tous",an:"toutes",rub:"toutes",min:"",cum:false};
 function mvHtml(bid){
  const deps=DB.depenses.filter(d=>d.bien===bid),recs=DB.recettes.filter(r=>r.bien===bid);
@@ -309,6 +311,7 @@ function ficheBien(){
   <button class="btn g" onclick="vueRec('${bienId}')">➕ Recette ici</button>
   <button class="btn gr" onclick="vueTrv('${bienId}')">🔧 Travaux</button>
   <button class="btn" onclick="docWordBail('${bienId}')">📄 Bail (trame Word)</button>
+  <button class="btn" onclick="avenantModal('${bienId}')">📝 Avenant (trame Word)</button>
   <button class="btn gr" onclick="view='edlref';render()">${b.edlRef?"📖 EDL entrant de référence (déroulé)":"📖 Enregistrer l'EDL entrant de référence"}</button>
   <button class="btn" style="background:#7c3aed" onclick="vueEDL('${bienId}','entrant')">📷 EDL entrant</button>
   <button class="btn" style="background:#7c3aed" onclick="vueEDL('${bienId}','sortant')">📷 EDL sortant</button>
@@ -542,6 +545,36 @@ function adminHtml(){
  <div class="card"><b>☁️ Synchronisation Cozy</b>
   ${INJ?'<div style="font-size:12px">App installée via le store Cozy ✓ synchronisation native</div>':OA?`<div class="kv"><span>Connecté à</span><span style="font-weight:400">${OA.domain}</span></div><button class="btn r" onclick="decoCozy();location.reload()">Se déconnecter</button>`:`<div style="font-size:12px;color:var(--gris)">Mode local (données dans ce navigateur). Connectez votre Cozy pour synchroniser tous vos appareils.</div><button class="btn" onclick="connectCozy()">☁️ Se connecter à mon Cozy</button>`}</div>
  <div class="card"><b>🚧 Prochaines briques</b><div style="font-size:12px;line-height:1.8">Publication registre Cozy · Génération PDF/DOCX · Imports PDF/Word · Agenda Google/Apple · IRL INSEE · Module syndics · Archivage Twake Drive</div></div></div></div>`;}
+function avenantModal(bid){
+ const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ const enp=DB.locataires.filter(x=>x.bienId===bid&&String(x.statut||"").includes("en place"));
+ openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">📝 Avenant au bail</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
+ +'<div class="kv"><span>Logement</span><span style="font-weight:400">'+esc(b.nom)+'</span></div>'
+ +'<div class="kv"><span>Locataires en place</span><span style="font-weight:400;font-size:12px">'+(enp.length?esc(enp.map(x=>x.nom).join(" et ")):"—")+'</span></div>'
+ +'<div class="kv"><span>Bail initial</span><span style="font-weight:400">'+(b.bail?fmtD(b.bail):"à compléter")+'</span></div>'
+ +'<label>Objet de l\'avenant</label><select id="av_ty">'
+ +'<option value="ajout">Ajout de locataire (colocataire / conjoint)</option>'
+ +'<option value="depart">Départ d\'un locataire</option>'
+ +'<option value="equip">Ajout d\'équipement (climatisation, etc.)</option>'
+ +'<option value="libre">Modification libre</option></select>'
+ +fld("Date de l\'avenant",new Date().toISOString().slice(0,10),"av_dt","date")
+ +'<label>Détails / précisions (nom du locataire ajouté ou partant, équipement, montant modifié…)</label><textarea id="av_tx" rows="3"></textarea>'
+ +'<div style="font-size:11px;color:var(--gris)">L\'entretien courant (notamment périodique) d\'un équipement ajouté reste une réparation locative (art. 1754 C. civ., décret n°87-712) : la clause est licite.</div>'
+ +'<button class="btn g grand" onclick="avenantGo(\''+bid+'\')">📄 Générer l\'avenant (Word)</button>');}
+function avenantGo(bid){
+ const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};
+ const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ const ty=v("av_ty")||"libre",dt=v("av_dt"),tx=v("av_tx");
+ const enp=DB.locataires.filter(x=>x.bienId===bid&&String(x.statut||"").includes("en place"));
+ const locs=enp.map(x=>x.nom).join(" et ")||"………";
+ const obj={ajout:"<b>Ajout de locataire.</b> M./Mme "+(tx||"………")+" est admis(e) comme colocataire et cotitulaire du bail à compter du ………. Il/elle rejoint les locataires existants, bénéficie des mêmes droits et en assume les obligations, solidairement avec eux pour la totalité du loyer et des charges.", depart:"<b>Départ d\'un locataire.</b> M./Mme "+(tx||"………")+" quitte le logement le ………. Il/elle demeure tenu(e) des obligations nées avant son départ ; le bail se poursuit au profit du/des locataires restants, désormais seuls titulaires du contrat et solidairement responsables de l\'ensemble du loyer et des charges.", equip:"<b>Ajout d\'équipement.</b> Le bailleur installe dans le logement : "+(tx||"………")+". Le locataire en assume l\'usage. Conformément à l\'article 1754 du Code civil et à l\'annexe VI du décret n°87-712 du 19 août 1987, l\'entretien courant de cet équipement — <b>y compris son entretien périodique</b> — est une réparation locative à la charge du locataire, qui en justifiera l\'exécution (facture/attestation) à chaque échéance annuelle.", libre:"<b>Modification conventionnelle.</b> "+(tx||"………")}[ty];
+ const corps="<h2 style='text-align:center'>AVENANT AU CONTRAT DE LOCATION</h2>"
+ +"<h3>Références</h3><p>Avenant au contrat de location portant sur le logement : <b>"+esc(b.nom)+"</b>, dont le bail initial prend effet le "+(b.bail?fmtD(b.bail):"………")+".</p>"
+ +"<h3>Entre les soussignés</h3><p>LE BAILLEUR : M./Mme …………, demeurant à …………<br>LE(S) LOCATAIRE(S) : "+esc(locs)+"</p>"
+ +"<h3>Objet de l\'avenant</h3><p>"+obj+"</p>"
+ +"<h3>Effet de l\'avenant</h3><p>Sauf dispositions contraires ci-dessus, l\'avenant ne modifie aucune autre clause du bail initial, qui demeure applicable. Il est établi en autant d\'exemplaires que de parties.</p>"
+ +"<h3>Fait à ………, le "+(dt?fmtD(dt):"………")+"</h3><p>Signature du bailleur : …………<br>Signature(s) du/des locataire(s) : …………</p>";
+ docWord("Avenant - "+b.nom,corps);closeModal();toast("Avenant généré ✓");}
 function docWordBail(bid){
  const b=DB.biens.find(x=>x.id===bid);if(!b)return;
  const corps="<h2 style='text-align:center'>CONTRAT DE LOCATION — "+esc(b.nom)+"</h2>"
