@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.10.2";
+const VERSION="0.10.3";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -138,7 +138,7 @@ const eur=n=>n.toLocaleString("fr-FR",{style:"currency",currency:"EUR"});
  render();
 })();
 function save(){
- try{localStorage.setItem(CLE,JSON.stringify(DB));}catch(e){}
+ try{if(!DB.modeles)DB.modeles=[];if(!DB.modeles.some(mo=>mo.id==="assur"))DB.modeles.unshift({id:"assur",titre:DEFAUTS.assur.titre,corps:DEFAUTS.assur.corps});localStorage.setItem(CLE,JSON.stringify(DB));}catch(e){}
  toast("Enregistré ✓");
  if(COZY)planSync();
  if(DB.kd&&DB.kd.auto&&localStorage.getItem("kd_token")){clearTimeout(window.__kdT);window.__kdT=setTimeout(kdPush,5000);}}
@@ -859,7 +859,7 @@ function mdlSave(){const t=(document.getElementById("md_tt").value||"").trim();i
  if(!DB.modeles)DB.modeles=[];
  DB.modeles.push({id:"m"+Date.now().toString(36)+Math.random().toString(36).slice(2,5),titre:t,corps:document.getElementById("md_co").value||""});
  save();closeModal();render();toast("Modèle créé ✓");}
-function mdlDel(i){if(!confirm("Supprimer ce modèle ?"))return;DB.modeles.splice(i,1);save();render();toast("Modèle supprimé");}
+function mdlDel(i){const mo=DB.modeles[i];if(mo&&mo.id==="assur"){toast("Modèle système (relance assurance) — non supprimable, il est utilisé par le rappel annuel");return;}if(!confirm("Supprimer ce modèle ?"))return;DB.modeles.splice(i,1);save();render();toast("Modèle supprimé");}
 function mdlReset(i){const mo=DB.modeles[i];const d=DEFAUTS[mo.id];if(!d){toast("Pas de texte par défaut pour ce modèle");return;}
  mo.titre=d.titre;mo.corps=d.corps;save();render();toast("Modèle réinitialisé au texte par défaut ✓");}
 function mdlTest(i){const mo=DB.modeles[i];const l=DB.locataires.find(x=>String(x.statut||"").includes("en place"));const bn=l?DB.biens.find(b=>b.id===l.bienId):null;
