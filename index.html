@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.10.8";
+const VERSION="0.10.9";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -489,15 +489,18 @@ async function kdPull(){const cfg=kdCfg();if(!kdTok()||!cfg.did){toast("⚠️ k
   if(!confirm("Remplacer la base locale par la version kDrive ("+d.biens.length+" biens) ?"))return;
   const kd=DB.kd;DB=Object.assign({},d);if(kd)DB.kd=kd;save();render();toast("⬇️ Base récupérée depuis kDrive ✓");
  }catch(e){toast("⚠️ Récup kDrive : "+e.message);}}
+let RELOPEN={};
+function relTog(bid,cm){RELOPEN[bid+"|"+cm]=!RELOPEN[bid+"|"+cm];render();}
 function relHtml(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return"";
  const rel=(DB.releves||[]).filter(r=>r.bien===bid);
  const cms=[...new Set(rel.map(r=>r.compteur).filter(Boolean))];
  let h="<div class='card'><b>📊 Compteurs & relevés</b>";
  if(!cms.length)h+="<div style='font-size:12px;color:var(--gris)'>Aucun relevé. Ajoute un relevé (eau, gaz, électricité) pour démarrer l'historique.</div>";
  cms.forEach(cm=>{const l=rel.filter(r=>r.compteur===cm).sort((a,c)=>(a.date||"").localeCompare(c.date||""));
-  const last=l[l.length-1];
-  h+="<h3>"+esc(cm)+(last?" — dernier index <b>"+last.indice+"</b> le "+fmtD(last.date):"")+"</h3>";
-  h+=l.map(rr=>{const ix=(DB.releves||[]).indexOf(rr);const prev=l[l.indexOf(rr)-1];const d=prev?Math.round((rr.indice-prev.indice)*100)/100:null;
+  const last=l[l.length-1],rop=!!RELOPEN[bid+"|"+cm];
+  h+="<h3 style='cursor:pointer' onclick=\"relTog('"+bid+"','"+String(cm).replace(/'/g,"&#39;")+"')\">"+(rop?"▾":"▸")+" "+esc(cm)+(last?" — dernier index <b>"+last.indice+"</b> le "+fmtD(last.date):"")+" <small style='font-weight:400;color:var(--gris)'>("+l.length+")</small></h3>";
+  const lst=rop?l:(last?[last]:[]);
+  h+=lst.map(rr=>{const ix=(DB.releves||[]).indexOf(rr);const prev=l[l.indexOf(rr)-1];const d=prev?Math.round((rr.indice-prev.indice)*100)/100:null;
    return "<div class='kv'><span>"+fmtD(rr.date)+" · <b>"+rr.indice+"</b>"+(d!=null?" <small style='font-weight:400;color:var(--gris)'>(+"+d+")</small>":"")+"</span><span><button class='btn' style='padding:2px 8px' onclick=\"relModal('"+bid+"',"+ix+")\">✎</button> <button class='btn r' style='padding:2px 8px' onclick=\"relDel('"+bid+"',"+ix+")\">🗑</button></span></div>";}).reverse().join("");
  });
  h+="<button class='btn g grand' onclick=\"relModal('"+bid+"','new')\">＋ Ajouter un relevé</button>";
