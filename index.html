@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.10.0";
+const VERSION="0.10.1";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -219,7 +219,7 @@ function locModal(bid){
  const ls=DB.locataires.filter(l=>l.bienId===bid);
  const enp=ls.filter(l=>String(l.statut||"").includes("en place"));const cur=enp[0]||null;
  let h='<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">👤 Locataire</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>';
- h+=enp.length?enp.map(l=>locShow(l)+'<button class="btn" style="margin-top:4px" onclick="locForm(\''+bid+'\',\''+l.id+'\')">✎ Modifier cette fiche</button>').join('<hr style="border:none;border-top:1px solid #e5e7eb;margin:10px 0">'):'<div style="font-size:13px;color:var(--gris);margin:8px 0">Aucune fiche locataire enregistrée pour ce logement.</div>';
+ h+=enp.length?enp.map(l=>locShow(l)+'<button class="btn" style="margin-top:4px" onclick="locForm(\''+bid+'\',\''+l.id+'\')">✎ Modifier cette fiche</button>'+'<button class="btn" style="margin-top:4px" onclick="mdlWrite(\''+bid+'\',\''+l.id+'\')">✉️ Écrire un mail</button>').join('<hr style="border:none;border-top:1px solid #e5e7eb;margin:10px 0">'):'<div style="font-size:13px;color:var(--gris);margin:8px 0">Aucune fiche locataire enregistrée pour ce logement.</div>';
  if(ls.filter(l=>!enp.includes(l)).length)h+='<h3>Historique du logement</h3>'+ls.filter(l=>!enp.includes(l)).map(l=>'<div class="kv"><span>'+esc(l.nom)+'</span><span style="font-weight:400;font-size:11px">'+esc(l.statut||"")+'</span></div>').join("");
  h+='<button class="btn g grand" onclick="locForm(\''+bid+'\',\''+(cur?cur.id:"new")+'\')">✎ '+(cur?"Modifier la fiche":"Créer la fiche")+'</button><button class="btn grand" onclick="locForm(\''+bid+'\',\'new\')">＋ Autre locataire</button>';
  openModal(h);}
@@ -838,7 +838,54 @@ function docWordBail(bid){
 const DEFAUTS={assur:{titre:"Relance annuelle — attestation d’assurance locataire",corps:"Bonjour,\n\nLa loi n°89-462 du 6 juillet 1989 impose à tout locataire de s’assurer contre les risques locatifs et de remettre chaque année l’attestation au bailleur.\n\nVotre attestation d’assurance pour le logement {bien} arrive à échéance. Je vous remercie de me transmettre le nouveau certificat d’assurance des risques locatifs pour l’année à venir, dès réception de votre assureur.\n\nJe vous rappelle qu’en cas de non-assurance, le bail peut être résilié (clause résolutoire du bail).\n\nCordialement,\nLe bailleur"}};
 function getModele(id){if(!DB.modeles)DB.modeles=[];let mo=DB.modeles.find(x=>x.id===id);if(!mo){mo={id:id,titre:(DEFAUTS[id]||{}).titre||id,corps:(DEFAUTS[id]||{}).corps||""};DB.modeles.push(mo);}return mo;}
 function modelesHtml(){if(!DB.modeles)DB.modeles=[];getModele("assur");
- return DB.modeles.map(mo=>`<label style="margin-top:6px;display:block">${esc(mo.titre)}</label><textarea rows="5" onchange="getModele('${mo.id}').corps=this.value;save();toast('Modèle enregistré ✓')">${esc(mo.corps)}</textarea>`).join("");}
+ let h=DB.modeles.map((mo,i)=>"<div style='border:1px solid #d1d5db;border-radius:8px;padding:8px;margin:8px 0'>"
+ +"<div style='display:flex;gap:6px;align-items:center'><input style='flex:1;font-weight:700;margin:0' value=\""+esc(mo.titre)+"\" onchange=\"DB.modeles["+i+"].titre=this.value;save();toast('Titre enregistré ✓')\">"
+ +(DEFAUTS[mo.id]?"<button class='btn' style='padding:2px 8px' title='Réinitialiser au texte par défaut' onclick='mdlReset("+i+")'>↺</button>":"")
+ +"<button class='btn r' style='padding:2px 8px' onclick='mdlDel("+i+")'>🗑</button></div>"
+ +"<textarea rows='5' style='margin-top:6px' onchange=\"DB.modeles["+i+"].corps=this.value;save();toast('Modèle enregistré ✓')\">"+esc(mo.corps)+"</textarea>"
+ +"<div><button class='btn' style='padding:2px 10px;font-size:11px' onclick='mdlTest("+i+")'>👁 Aperçu du mail</button></div></div>").join("");
+ h+="<div style='display:flex;gap:6px;flex-wrap:wrap;margin-top:8px'>"
+ +"<button class='btn g' onclick='mdlNew()'>＋ Nouveau modèle</button>"
+ +"<button class='btn' onclick='mdlExport()'>📤 Exporter</button>"
+ +"<label class='btn' style='cursor:pointer'>📥 Importer des modèles<input type='file' accept='.json' style='display:none' onchange='mdlImport(this)'></label></div>";
+ return h;}
+function mdlNew(){openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>＋ Nouveau modèle de mail</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +fld("Titre (sera l'objet du mail)","","md_tt")
+ +"<label>Corps du mail — variables : {loc}, {bien}, {mail}</label><textarea id='md_co' rows='6'></textarea>"
+ +"<button class='btn g grand' onclick='mdlSave()'>💾 Enregistrer</button>");}
+function mdlSave(){const t=(document.getElementById("md_tt").value||"").trim();if(!t){toast("Titre obligatoire");return;}
+ if(!DB.modeles)DB.modeles=[];
+ DB.modeles.push({id:"m"+Date.now().toString(36)+Math.random().toString(36).slice(2,5),titre:t,corps:document.getElementById("md_co").value||""});
+ save();closeModal();render();toast("Modèle créé ✓");}
+function mdlDel(i){if(!confirm("Supprimer ce modèle ?"))return;DB.modeles.splice(i,1);save();render();toast("Modèle supprimé");}
+function mdlReset(i){const mo=DB.modeles[i];const d=DEFAUTS[mo.id];if(!d){toast("Pas de texte par défaut pour ce modèle");return;}
+ mo.titre=d.titre;mo.corps=d.corps;save();render();toast("Modèle réinitialisé au texte par défaut ✓");}
+function mdlTest(i){const mo=DB.modeles[i];const l=DB.locataires.find(x=>String(x.statut||"").includes("en place"));const bn=l?DB.biens.find(b=>b.id===l.bienId):null;
+ const corps=mo.corps.replace(/\{loc\}/g,l?(l.nom||""):"{loc}").replace(/\{bien\}/g,bn?bn.nom:"{bien}").replace(/\{mail\}/g,(l&&l.mail)||"{mail}");
+ openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>👁 "+esc(mo.titre)+"</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +"<div style='font-size:11px;color:var(--gris);margin:4px 0'>Aperçu (variables remplacées avec le premier locataire en place : "+esc(l?l.nom:"aucun")+")</div>"
+ +"<div style='white-space:pre-wrap;font-size:13px;margin:8px 0;border:1px solid #e5e7eb;border-radius:8px;padding:8px'>"+esc(corps)+"</div>");}
+function mdlWrite(bid,lid){if(!DB.modeles||!DB.modeles.length){toast("Aucun modèle — créez-en un dans Réglages");return;}
+ openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>✉️ Écrire au locataire</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +"<div style='font-size:12px;color:var(--gris);margin:6px 0'>Choisissez un modèle — {loc}, {bien} et {mail} seront remplacés automatiquement.</div>"
+ +DB.modeles.map((mo,i)=>"<button class='btn grand' style='margin-top:6px;text-align:left' onclick=\"mdlSend("+i+",'"+bid+"','"+lid+"')\">"+esc(mo.titre)+"</button>").join(""));}
+function mdlSend(i,bid,lid){const mo=DB.modeles[i];const l=DB.locataires.find(x=>x.id===lid);const bn=DB.biens.find(x=>x.id===bid);
+ if(!l||!l.mail){toast("⚠️ Pas d'email renseigné pour ce locataire — complète sa fiche");return;}
+ const corps=String(mo.corps||"").replace(/\{loc\}/g,l.nom||"").replace(/\{bien\}/g,bn?bn.nom:"").replace(/\{mail\}/g,l.mail||"");
+ window.location.href="mailto:"+l.mail+"?subject="+encodeURIComponent(mo.titre||"")+"&body="+encodeURIComponent(corps);}
+function mdlExport(){const a=document.createElement("a");
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(DB.modeles||[],null,1)],{type:"application/json"}));
+ a.download="modeles-mails-immo.json";a.click();toast("Modèles exportés ✓ ("+(DB.modeles||[]).length+")");}
+function mdlImport(inp){const f=inp.files&&inp.files[0];if(!f)return;const fr=new FileReader();
+ fr.onload=e=>{try{let j=JSON.parse(e.target.result);if(!Array.isArray(j))j=j.modeles||[];
+  if(!DB.modeles)DB.modeles=[];let n=0;
+  j.forEach(m=>{if(!m||!m.titre||!m.corps)return;
+   const ex=DB.modeles.find(x=>x.id===m.id);
+   if(ex){if(ex.titre!==m.titre||ex.corps!==m.corps){ex.titre=m.titre;ex.corps=m.corps;n++;}}
+   else{DB.modeles.push({id:m.id||("m"+Math.random().toString(36).slice(2)),titre:m.titre,corps:m.corps});n++;}});
+  save();render();toast(n+" modèle(s) importé(s) ✓");}catch(err){toast("Fichier JSON invalide");}};
+ fr.readAsText(f);}
+
 function assurHtml(bid){const bn=DB.biens.find(x=>x.id===bid);
  const loc=DB.locataires.filter(x=>x.bienId===bid).find(x=>String(x.statut||"").includes("en place"));
  if(!bn||!loc)return "";
