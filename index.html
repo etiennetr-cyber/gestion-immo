@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.7.2";
+const VERSION="0.7.3";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -215,7 +215,7 @@ function locModal(bid){
  h+='<button class="btn g grand" onclick="locForm(\''+bid+'\',\''+(cur?cur.id:"new")+'\')">✎ '+(cur?"Modifier la fiche":"Créer la fiche")+'</button><button class="btn grand" onclick="locForm(\''+bid+'\',\'new\')">＋ Autre locataire</button>';
  openModal(h);}
 function locShow(l){
- const rows=[["Nom",l.nom],["Téléphone",l.tel],["Email",l.mail],["Naissance",l.naissance],["Entrée",l.entree],["Sortie",l.sortie],["Garant",l.garant],["Statut",l.statut]];
+ const rows=[["Nom",l.nom],["Téléphone",l.tel],["Email",l.mail],["Naissance",l.naissance?fmtD(l.naissance):""],["Entrée",l.entree?fmtD(l.entree):""],["Sortie",l.sortie?fmtD(l.sortie):""],["Garant",l.garant],["Statut",l.statut]];
  let h=rows.filter(r=>r[1]).map(r=>'<div class="kv"><span>'+r[0]+'</span><span style="font-weight:400;font-size:12px">'+esc(r[1])+'</span></div>').join("");
  if(l.notes)h+='<div style="font-size:12px;color:var(--gris);margin:6px 0">'+esc(l.notes)+'</div>';
  if(l.tel)h+='<a class="btn g" href="tel:'+String(l.tel).replace(/\s/g,"")+'">📞 Appeler</a>';
@@ -231,6 +231,7 @@ function locSave(bid,lid){
  const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};
  if(!v("lf_nom")){toast("Nom obligatoire");return;}
  const vals={nom:v("lf_nom"),tel:v("lf_tel"),mail:v("lf_mail"),naissance:v("lf_nai"),entree:v("lf_in"),sortie:v("lf_out"),garant:v("lf_gar"),statut:v("lf_st")||"en place",assur:v("lf_as"),notes:v("lf_no")};
+ if(vals.mail&&!/^\S+@\S+\.\S{2,}$/.test(vals.mail))toast("⚠️ Format d\'email inhabituel (attendu : nom@domaine.fr) — fiche enregistrée quand même");
  if(lid==="new"){DB.locataires.push(Object.assign({id:"l"+Date.now(),bienId:bid},vals));}
  else{Object.assign(DB.locataires.find(x=>x.id===lid),vals);}
  const b=DB.biens.find(x=>x.id===bid);
@@ -240,7 +241,7 @@ function locSave(bid,lid){
 let mvF={type:"tous",an:"toutes",rub:"toutes",min:"",cum:false};
 function mvHtml(bid){
  const deps=DB.depenses.filter(d=>d.bien===bid),recs=DB.recettes.filter(r=>r.bien===bid);
- const mv=[...deps.map(d=>({date:d.date,lib:(d.fournisseur||d.desc||"").slice(0,34),rub:d.rubrique||"",m:-d.montant})),...recs.map(r=>({date:r.date,lib:(r.loc||r.desc||"Loyer").slice(0,34),rub:"",m:r.montant}))];
+ const mv=[...deps.map(d=>({date:d.date,lib:(d.fournisseur||d.desc||"").slice(0,34),rub:d.rubrique||"",m:-d.montant})),...recs.map(r=>({date:r.date,lib:(r.loc||r.desc||"Loyer").slice(0,34),rub:"",m:r.montant,qi:DB.quittances.findIndex(q2=>q2.bien===bid&&q2.date===r.date&&Math.abs((q2.montant||0)-r.montant)<0.01)}))];
  const annees=[...new Set(mv.map(x=>(x.date||"").slice(0,4)))].filter(Boolean).sort().reverse();
  const filt=mv.filter(x=>(mvF.type==="tous"||(mvF.type==="dep"?x.m<0:x.m>0))&&(mvF.an==="toutes"||(x.date||"").slice(0,4)===mvF.an)&&(mvF.rub==="toutes"||x.rub===mvF.rub)&&(!parseFloat(mvF.min)||Math.abs(x.m)>=parseFloat(mvF.min)));
  filt.sort((a,c)=>(c.date||"").localeCompare(a.date||""));
@@ -255,7 +256,7 @@ function mvHtml(bid){
  <button class="btn" style="margin:0" onclick="mvCSV(\'${bid}\')">📤 CSV</button>
  <button class="btn gr" style="margin:0" onclick="mvF.cum=!mvF.cum;render()">📊 Cumuls</button></div>
  <div class="kv"><span>${filt.length} opération(s) — solde filtré</span><span class="${tot>=0?'pos':'neg'}">${tot>=0?"+":""}${eur(tot)}</span></div>
- ${filt.length?filt.slice(0,100).map(x=>`<div class="kv"><span>${fmtD(x.date)} ${x.lib}${x.rub&&mvF.rub==="toutes"?' <span class="pill b" style="font-size:9px">'+x.rub.slice(0,22)+'</span>':""}</span><span class="${x.m<0?'neg':'pos'}">${x.m<0?"−":"+"}${eur(Math.abs(x.m))}</span></div>`).join(""):"<div class='kv'><span>Aucune opération</span><span></span></div>"}
+ ${filt.length?filt.slice(0,100).map(x=>`<div class="kv"><span>${fmtD(x.date)} ${x.lib}${x.rub&&mvF.rub==="toutes"?' <span class="pill b" style="font-size:9px">'+x.rub.slice(0,22)+'</span>':""}${x.qi>=0?`<button class="btn" style="padding:1px 6px;margin:0 0 0 6px" onclick="voirQuit(${x.qi})">🧾</button>`:""}</span><span class="${x.m<0?'neg':'pos'}">${x.m<0?"−":"+"}${eur(Math.abs(x.m))}</span></div>`).join(""):"<div class='kv'><span>Aucune opération</span><span></span></div>"}
  ${mvF.cum?mvCum(filt):""}${filt.length>100?`<div class="kv"><span>… ${filt.length-100} de plus (affinez les filtres)</span><span></span></div>`:""}</div>`;}
 function mvCum(filt){
  const par={};filt.filter(x=>x.m<0).forEach(x=>{const k=x.rub||"(sans rubrique)";par[k]=(par[k]||0)-x.m;});
@@ -350,19 +351,24 @@ function formRecHtml(){return `<button class="ret" onclick="go('accueil')">←</
  <label>Date du paiement</label>
   <input type="date" value="${formDep.date}" onchange="formDep.date=this.value">
   <button class="btn g grand" onclick="saveRec()">Enregistrer le paiement + quittance</button></div>`;}
-function quittance(){const q=DB.quittances[DB.quittances.length-1],b=DB.biens.find(x=>x.id===q.bien),d=new Date().toLocaleDateString("fr-FR");
+let quitIdx=null;
+function voirQuit(i){quitIdx=i;view="quit";render();}
+function quittance(){const q=DB.quittances[quitIdx==null?DB.quittances.length-1:quitIdx],b=DB.biens.find(x=>x.id===q.bien),d=new Date().toLocaleDateString("fr-FR");
+ const det=(b.loyer?eur(b.loyer)+" de loyer principal":"")+(b.charges?" + "+eur(b.charges)+" de provisions pour charges":"");
+ const lm=(DB.locataires.filter(x=>x.bienId===q.bien&&String(x.statut||"").includes("en place"))[0]||{}).mail||"";
  return `<button class="ret" onclick="go('accueil')">←</button>
- <div class="card"><b>Quittance n° ${String(q.num).padStart(4,"0")}</b><div class="doc">QUITTANCE DE LOYER
+ <div class="card"><b>Quittance n° ${String(q.num).padStart(4,"0")} — ${q.mois}</b><div class="doc">QUITTANCE DE LOYER
 
-Je soussigné, ${DB.proprio||"le bailleur"}, propriétaire du logement situé ${b.adresse} (${b.nom}),
-déclare avoir reçu de ${q.loc} la somme de ${eur(q.montant)} (montant total),
+Je soussigné, ${DB.proprio||"le bailleur"}, propriétaire du logement situé ${b.adresse||b.nom} (${b.nom}),
+déclare avoir reçu de ${q.loc} la somme de ${eur(q.montant)} (montant total${det?" : "+det:""}),
 au titre du loyer et des charges du mois de ${q.mois}, et lui en donne quittance,
 sous réserve de tous mes droits.
 
 Quittance établie le ${d}. Signée électroniquement par le bailleur.</div>
  <button class="btn" onclick="docWordQuit()">📄 Word</button>
- <a class="btn" href="mailto:">✉️ Envoyer par mail au locataire</a>
- <button class="btn gr" onclick="go('accueil')">Terminer</button></div>`;}
+ <button class="btn" onclick="window.print()">🖨️ PDF</button>
+ ${lm?`<a class="btn" href="mailto:${lm}?subject=${encodeURIComponent("Quittance de loyer — "+q.mois)}&body=${encodeURIComponent("Bonjour,\n\nVeuillez trouver ci-joint la quittance de loyer relative à "+q.mois+" ("+eur(q.montant)+" CC).\n\nCordialement,\nLe bailleur")}">✉️ Envoyer par mail</a>`:""}
+ <button class="btn gr" onclick="quitIdx=null;go('accueil')">Terminer</button></div>`;}
 
 let formTrv={};
 function vueTrv(bid){view="trv";formTrv={bien:bid||"",etat:"planifie"};render();}
@@ -430,7 +436,7 @@ function edlRefHtml(){
  let h=`<button class="ret" onclick="go('bien')">← ${b.nom}</button>
  <div class="card"><b>📖 EDL entrant de référence</b> — ${b.nom}`;
  if(!r)return h+`<div style="font-size:12px;color:var(--gris)">Aucun déroulé enregistré pour ce bien.</div><button class="btn g" onclick="view='edlrefedit';render()">✎ Coller le déroulé de l’EDL entrant</button></div>`;
- h+=`${r.date?`<div class="kv"><span>Date</span><span style="font-weight:400">${r.date}</span></div>`:""}
+ h+=`${r.date?`<div class="kv"><span>Date</span><span style="font-weight:400">${fmtD(r.date)}</span></div>`:""}
  <div style="font-size:11px;color:var(--gris)">Ce déroulé est utilisé automatiquement pour les EDL de ce bien. ${r.sections.length} sections dans l'ordre de la visite.</div>
  <button class="btn gr" onclick="view='edlrefedit';render()">✎ Coller / modifier le déroulé</button>
  <button class="btn r" onclick="if(confirm('Effacer la référence ?')){DB.biens.find(x=>x.id===bienId).edlRef=null;save();render()}">🗑 Effacer</button></div>`;
@@ -573,8 +579,11 @@ function docWord(nom,corps){
  a.href=URL.createObjectURL(new Blob(["\ufeff<html><head><meta charset='UTF-8'></head><body style='font-family:Calibri,Arial,sans-serif'>"+corps+"</body></html>"],{type:"application/msword"}));
  a.download=nom.replace(/[^\w\-]+/g,"_")+".doc";a.click();}
 function docWordQuit(){
- const q=DB.quittances[DB.quittances.length-1],b=DB.biens.find(x=>x.id===q.bien);
- docWord("Quittance_"+String(q.num).padStart(4,"0"),"<h3>Quittance de loyer n°"+String(q.num).padStart(4,"0")+"</h3><p>Je soussigné, "+(DB.proprio||"le bailleur")+", propriétaire du logement situé "+(b.adresse||"—")+" ("+b.nom+"),<br>déclare avoir reçu de "+(q.loc||"—")+" la somme de "+eur(q.montant)+" (montant total),<br>au titre du loyer et des charges du mois de "+q.mois+", et lui en donne quittance,<br>sous réserve de tous mes droits.</p><p>Quittance établie le "+new Date().toLocaleDateString("fr-FR")+".</p>");}
+ const q=DB.quittances[quitIdx==null?DB.quittances.length-1:quitIdx],b=DB.biens.find(x=>x.id===q.bien);
+ const det=(b.loyer?eur(b.loyer)+" de loyer principal":"")+(b.charges?" et "+eur(b.charges)+" de provisions pour charges":"");
+ const nomF=(q.date||"").slice(0,7)+" - "+b.nom+" - quittance";
+ const corps="<h3>Quittance de loyer — "+q.mois+"</h3><p>Je soussigné, "+(DB.proprio||"le bailleur")+", propriétaire du logement situé "+(b.adresse||b.nom)+" ("+b.nom+"),<br>déclare avoir reçu de "+(q.loc||"—")+" la somme de <b>"+eur(q.montant)+"</b> (montant total"+(det?" : "+det:"")+"),<br>au titre du loyer et des charges du mois de "+q.mois+", et lui en donne quittance,<br>sous réserve de tous mes droits.</p><p>Quittance établie le "+new Date().toLocaleDateString("fr-FR")+".</p>";
+ docWord(nomF,corps);}
 function docWordEDL(){
  const e=edl,b=DB.biens.find(x=>x.id===e.bien);
  let h="<h3>État des lieux "+e.type+" — "+b.nom+"</h3><p><b>Adresse :</b> "+(b.adresse||"—")+"<br><b>Locataire :</b> "+(e.loc||"—")+"<br><b>Bailleur :</b> "+(DB.proprio||"—")+"<br><b>Date :</b> "+fmtD(e.date)+" — "+new Date(e.horodatage).toLocaleString("fr-FR")+"</p>";
