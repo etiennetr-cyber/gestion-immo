@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.10.5";
+const VERSION="0.10.6";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -351,7 +351,7 @@ function formDepHtml(){
   <select id="rub">${RUBRIQUES.map(r=>`<option ${formDep.rubrique===r?"selected":""}>${r}</option>`).join("")}</select>
   <button class="btn o grand" onclick="saveDep()">Saisir le montant ➖</button></div>
  <div class="card"><b>${formDep.bien?"Dépenses du logement":"Dernières dépenses"}</b>
- ${(formDep.bien?DB.depenses.filter(d=>d.bien===formDep.bien):DB.depenses).slice().sort((a,c)=>(c.date||"").localeCompare(a.date||"")).slice(0,12).map(d=>{const b=DB.biens.find(x=>x.id===d.bien);return `<div class="kv"><span>${fmtD(d.date)} · ${b?b.nom:"—"} · ${(d.fournisseur||d.desc||"").slice(0,26)}</span><span class="neg">−${eur(d.montant)}</span></div>`}).join("")}</div>`;}
+ ${(formDep.bien?DB.depenses.filter(d=>d.bien===formDep.bien):DB.depenses).slice().sort((a,c)=>(c.date||"").localeCompare(a.date||"")).slice(0,12).map(d=>{const b=DB.biens.find(x=>x.id===d.bien);return `<div class="kv"><span>${fmtD(d.date)} · ${b?b.nom:"—"} · <b>${d.rubrique||"—"}</b>${d.fournisseur?" · "+esc(String(d.fournisseur)).slice(0,18):""}${d.desc?" · "+esc(String(d.desc)).slice(0,22):""}</span><span class="neg">−${eur(d.montant)}</span></div>`}).join("")}</div>`;}
 
 function vueRec(bid){view="rec";formDep={bien:bid||"",date:new Date().toISOString().slice(0,10)};render();}
 function saveRec(){
