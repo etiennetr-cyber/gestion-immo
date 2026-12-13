@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.6.1";
+const VERSION="0.6.2";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -155,7 +155,7 @@ function echeances(){
 function accueil(){
  const l=echeances();
  const eq=`<div class="eche"><b>🗓️ Échéancier</b>
-  ${l.map(e=>`<div class="l"><span>${{red:"🔴",orange:"🟠",yellow:"🟡",green:"🟢"}[e.c]} ${fmtD(e.d)} — ${e.t}</span><span>${e.b?`<button class="ret" style="color:#93c5fd" onclick="voirBien('${e.b}')">→</button>`:""}</span></div>`).join("")||"<div class='l'>Rien à venir ✓</div>"}
+  ${l.map((e,ei)=>`<div class="l"><span>${{red:"🔴",orange:"🟠",yellow:"🟡",green:"🟢"}[e.c]} ${fmtD(e.d)} — ${e.t}</span><span>${e.b?`<button class="ret" style="color:#93c5fd" onclick="voirBien('${e.b}')">→</button>`:""}<button class="ret" style="color:#93c5fd" onclick="agEch(${ei})">📅</button></span></div>`).join("")||"<div class='l'>Rien à venir ✓</div>"}
   <div style="font-size:10px;opacity:.7;margin-top:6px">Croisement : révisions IRL, charges syndic, taxe foncière, impôts</div></div>`;
  const pb=DB.biens.map(b=>{
   const col={Loué:"var(--vert)","Usage perso":"#94a3b8",Travaux:"var(--orange)","À louer":"var(--gris)"}[b.statut];
@@ -361,6 +361,13 @@ function vueTrv(bid){view="trv";formTrv={bien:bid||"",etat:"planifie"};render();
 function saveTrv(){const t=prompt("Intitulé du travail ?","");if(!t)return;
  const sel=document.getElementById("rb3");DB.travaux.push({titre:t,bien:sel?sel.value:formTrv.bien,etat:formTrv.etat,date:new Date().toISOString().slice(0,10)});
  save();render();}
+function agCal(t,d,det,lieu){if(!d)return;const dt=d.replace(/-/g,"");const d2=new Date(d+"T00:00:00");d2.setDate(d2.getDate()+1);const dt2=d2.toISOString().slice(0,10).replace(/-/g,"");
+ const u=navigator.userAgent||"";const ios=/iPhone|iPad|iPod|Macintosh/.test(u);
+ if(ios){const ics="BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//gestion-immo//FR\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:"+dt+"\r\nDTEND;VALUE=DATE:"+dt2+"\r\nSUMMARY:"+t+"\r\nDESCRIPTION:"+(det||"")+"\r\nLOCATION:"+(lieu||"")+"\r\nEND:VEVENT\r\nEND:VCALENDAR";
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([ics],{type:"text/calendar"}));a.download="rdv-gestion-immo.ics";a.click();return;}
+ window.open("https://calendar.google.com/calendar/render?action=TEMPLATE&text="+encodeURIComponent(t)+"&dates="+dt+"/"+dt2+"&details="+encodeURIComponent(det||"")+"&location="+encodeURIComponent(lieu||""),"_blank");}
+function agTrv(i){const t=DB.travaux[i];if(!t)return;const b=DB.biens.find(x=>x.id===t.bien);agCal("🔧 "+t.titre,t.date,"Travail "+(t.etat==="planifie"?"planifié":"réalisé")+" — "+(b?b.nom:""),"");}
+function agEch(i){const l=echeances();const e=l[i];if(e)agCal(e.t,e.d,e.t,"");}
 function trvHtml(){return `<button class="ret" onclick="go('accueil')">←</button>
  <div class="card"><b>Travaux</b>
  <label>Logement</label><select id="rb3" onchange="formTrv.bien=this.value;render()"><option value="">Tous les logements</option>${DB.biens.map(b=>`<option value="${b.id}" ${formTrv.bien===b.id?"selected":""}>${b.nom}</option>`).join("")}</select>
@@ -368,7 +375,7 @@ function trvHtml(){return `<button class="ret" onclick="go('accueil')">←</butt
  <button class="btn g grand" onclick="formTrv.etat='realise';saveTrv()">✅ Travail réalisé (facture intégrée)</button></div>
  ${DB.travaux.length?`<div class="card"><b>Suivi</b>${DB.travaux.map((t,i)=>({t,i})).filter(o=>!formTrv.bien||o.t.bien===formTrv.bien).sort((a,c)=>(c.t.date||"").localeCompare(a.t.date||"")).map(o=>{const t=o.t,i=o.i;const b=DB.biens.find(x=>x.id===t.bien);
   return `<div class="kv"><span>${t.etat==="planifie"?"🔧":"✅"} ${t.titre} · ${b?b.nom:"—"} · ${fmtD(t.date)}</span>
-  <span>${t.etat==="planifie"? `<button class="btn" style="padding:4px 8px" onclick="DB.travaux[${i}].etat='realise';save();render()">Facture reçue → réalisé</button>`:`<span class="pill ok">Réalisé</span>`}</span></div>`}).join("")}</div>`:""}`;}
+  <span>${t.etat==="planifie"? `<button class="btn" style="padding:4px 8px" onclick="agTrv(${i})">📅</button><button class="btn" style="padding:4px 8px" onclick="DB.travaux[${i}].etat='realise';save();render()">Facture reçue → réalisé</button>`:`<span class="pill ok">Réalisé</span>`}</span></div>`}).join("")}</div>`:""}`;}
 
 /* ---- EDL (photos + signature), documents séparés en mode Cozy ---- */
 let edl=null;
