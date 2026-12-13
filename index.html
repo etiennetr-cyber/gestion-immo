@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.10.6";
+const VERSION="0.10.7";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -176,7 +176,7 @@ function accueil(){
  const pb=DB.biens.map(b=>{const al=loyerAlerte(b);
   const am=(b.statut==="Loué"&&DB.locataires.some(x=>x.bienId===b.id&&String(x.statut||"").includes("en place")&&(!x.assur||new Date(x.assur)<new Date())))?`<span style="float:right;font-size:9px;background:#ca8a04;color:#fff;border-radius:6px;padding:1px 5px;margin-top:2px">🛡️ ?</span>`:"";
   const col={Loué:"var(--vert)","Usage perso":"#94a3b8",Travaux:"var(--orange)","À louer":"var(--gris)"}[b.statut];
-  return `<button class="pastille" style="background:${col}" onclick="voirBien('${b.id}')"><span class="ico">${b.statut==="Loué"?"🏠":b.statut==="Travaux"?"🔧":"🏢"}</span>${b.nom}${al?`<span style="float:right;font-size:9px;background:${al.c==="red"?"#dc2626":"#ea580c"};color:#fff;border-radius:6px;padding:1px 5px;margin-top:2px">⚠️ ${al.c==="red"?"À relancer":"En retard"}</span>`:""}${am}<small>${b.statut}</small></button>`;}).join("");
+  return `<button class="pastille" style="background:${col}" onclick="voirBien('${b.id}')"><span class="ico">${b.statut==="Loué"?"🏠":b.statut==="Travaux"?"🔧":"🏢"}</span>${b.nom}${al?`<span style="float:right;font-size:9px;background:${al.c==="red"?"#dc2626":"#ea580c"};color:#fff;border-radius:6px;padding:1px 5px;margin-top:2px">⚠️ ${al.c==="red"?"À relancer":"En retard"}</span>`:""}${am}${loyerMois(b)}<small>${b.statut}</small></button>`;}).join("");
  const lots=`<h3>Dépenses · Recettes · Travaux</h3><div class="grid">
   <button class="pastille" style="background:var(--rouge)" onclick="vueDep()"><span class="ico">➖</span>Dépense</button>
   <button class="pastille" style="background:var(--vert)" onclick="vueRec()"><span class="ico">➕</span>Recette</button>
@@ -254,7 +254,7 @@ function locSave(bid,lid){
 let mvF={type:"tous",an:"toutes",rub:"toutes",min:"",cum:false};
 function mvHtml(bid){
  const deps=DB.depenses.filter(d=>d.bien===bid),recs=DB.recettes.filter(r=>r.bien===bid);
- const mv=[...deps.map(d=>({date:d.date,lib:(d.fournisseur||d.desc||"").slice(0,34),rub:d.rubrique||"",m:-d.montant,di:DB.depenses.indexOf(d),ri:-1})),...recs.map(r=>({date:r.date,lib:(r.loc||r.desc||"Loyer").slice(0,34),rub:"",m:r.montant,qi:DB.quittances.findIndex(q2=>q2.bien===bid&&q2.date===r.date&&Math.abs((q2.montant||0)-r.montant)<0.01),di:-1,ri:DB.recettes.indexOf(r)}))];
+ const mv=[...deps.map(d=>({date:d.date,lib:(d.fournisseur||d.desc||"").slice(0,34),rub:d.rubrique||"",m:-d.montant,di:DB.depenses.indexOf(d),ri:-1})),...recs.map(r=>({date:r.date,lib:((r.rub&&r.rub!=="Loyer"?r.rub+" · ":"")+(r.loc||r.desc||(r.rub||"Loyer"))).slice(0,34),rub:"",m:r.montant,qi:DB.quittances.findIndex(q2=>q2.bien===bid&&q2.date===r.date&&Math.abs((q2.montant||0)-r.montant)<0.01),di:-1,ri:DB.recettes.indexOf(r)}))];
  const annees=[...new Set(mv.map(x=>(x.date||"").slice(0,4)))].filter(Boolean).sort().reverse();
  const filt=mv.filter(x=>(mvF.type==="tous"||(mvF.type==="dep"?x.m<0:x.m>0))&&(mvF.an==="toutes"||(x.date||"").slice(0,4)===mvF.an)&&(mvF.rub==="toutes"||x.rub===mvF.rub)&&(!parseFloat(mvF.min)||Math.abs(x.m)>=parseFloat(mvF.min)));
  filt.sort((a,c)=>(c.date||"").localeCompare(a.date||""));
@@ -355,21 +355,24 @@ function formDepHtml(){
 
 function vueRec(bid){view="rec";formDep={bien:bid||"",date:new Date().toISOString().slice(0,10)};render();}
 function saveRec(){
- const b=DB.biens.find(x=>x.id===document.getElementById("rb2").value);if(!b||!b.loyer){toast("Choisir un logement loué");return;}
- const cc=b.loyer+(b.charges||0),d=formDep.date,mois=new Date(d).toLocaleDateString("fr-FR",{month:"long",year:"numeric"});
- DB.recettes.push({bien:b.id,montant:cc,date:d,annee:+d.slice(0,4),loc:b.loc});
- DB.quittances.push({num:DB.quittances.length+1,bien:b.id,loc:b.loc,mois,montant:cc,date:d});
- save();view="quit";render();}
+ const b=DB.biens.find(x=>x.id===document.getElementById("rb2").value);if(!b){toast("Choisir un logement");return;}
+ const d=formDep.date||new Date().toISOString().slice(0,10);
+ const nbE=document.getElementById("rc_nb"),nb=nbE?nbE.value:"Loyer";
+ if(nb==="Loyer"){if(!b.loyer){toast("Choisir un logement loué");return;}
+  const cc=b.loyer+(b.charges||0),mois=new Date(d).toLocaleDateString("fr-FR",{month:"long",year:"numeric"});
+  DB.recettes.push({bien:b.id,montant:cc,date:d,annee:+d.slice(0,4),loc:b.loc,rub:"Loyer"});
+  DB.quittances.push({num:DB.quittances.length+1,bien:b.id,loc:b.loc,mois,montant:cc,date:d});
+  save();view="quit";render();return;}
+ const mE=document.getElementById("rc_mo"),m=parseFloat((mE?mE.value:"").replace(",","."));
+ if(isNaN(m)||m<=0){toast("Montant requis");return;}
+ DB.recettes.push({bien:b.id,montant:m,date:d,annee:+d.slice(0,4),loc:b.loc||"",rub:nb});
+ save();view="mv";render();toast("Recette enregistrée ✓ (sans quittance)");}
 function formRecHtml(){const b0=DB.biens.find(x=>x.id===formDep.bien)||DB.biens.filter(b=>b.loyer)[0]||{};
- return `<button class="ret" onclick="go('accueil')">←</button>
- <div class="card"><b>Recette — paiement de loyer</b>
- <label>Logement loué</label><select id="rb2" onchange="recCalc()">${DB.biens.filter(b=>b.loyer).map(b=>`<option value="${b.id}" ${b0.id===b.id?"selected":""}>${b.nom} — ${b.loc||"—"}</option>`).join("")}</select>
- <div class="kv"><span>Loyer principal (HC)</span><span id="rc_l" style="font-weight:400">${b0.loyer?eur(b0.loyer):"—"}</span></div>
- <div class="kv"><span>Provisions pour charges</span><span id="rc_c" style="font-weight:400">${b0.charges?eur(b0.charges):"—"}</span></div>
- <div class="kv"><span><b>Total à encaisser</b></span><span id="rc_t" style="font-weight:700;color:var(--vert)">${b0.loyer?eur((b0.loyer||0)+(b0.charges||0)):"—"}</span></div>
- <label>Date du paiement</label>
-  <input type="date" value="${formDep.date}" onchange="formDep.date=this.value">
-  <button class="btn g grand" onclick="saveRec()">Enregistrer le paiement + quittance</button></div>`;}
+ var NATS=["Loyer","Dépôt de garantie (encaissement)","Remboursement (charges, trop-perçu)","Indemnité assurance","Subvention / aide","Autre recette"];
+ var nOp=NATS.map(function(n){return "<option"+(n==="Loyer"?" selected":"")+">"+n+"</option>";}).join("");
+ var bOp=DB.biens.map(function(b){return "<option value=\'"+b.id+"\'"+(b0.id===b.id?" selected":"")+">"+esc(b.nom)+(b.loc?" — "+esc(b.loc):"")+"</option>";}).join("");
+ return "<button class=\'ret\' onclick=\'go(\"accueil\")\'>←</button>\n <div class=\'card\'><b>Recette</b>\n <label>Nature de la recette</label><select id=\'rc_nb\' onchange=\'rcNbCalc()\'>"+nOp+"</select>\n <label>Logement</label><select id=\'rb2\' onchange=\'recCalc()\'>"+bOp+"</select>\n <div id=\'rc_loyer\'>\n <div class=\'kv\'><span>Loyer principal (HC)</span><span id=\'rc_l\' style=\'font-weight:400\'>"+(b0.loyer?eur(b0.loyer):"—")+"</span></div>\n <div class=\'kv\'><span>Provisions pour charges</span><span id=\'rc_c\' style=\'font-weight:400\'>"+(b0.charges?eur(b0.charges):"—")+"</span></div>\n <div class=\'kv\'><span><b>Total à encaisser</b></span><span id=\'rc_t\' style=\'font-weight:700;color:var(--vert)\'>"+(b0.loyer?eur((b0.loyer||0)+(b0.charges||0)):"—")+"</span></div></div>\n <div id=\'rc_autre\' style=\'display:none\'><label>Montant encaissé (€)</label><input id=\'rc_mo\' placeholder=\'ex. 800\'></div>\n <label>Date du paiement</label>\n  <input type=\'date\' value=\'"+(formDep.date||"")+"\' onchange=\'formDep.date=this.value\'>\n  <button class=\'btn g grand\' onclick=\'saveRec()\'>💾 Enregistrer</button>\n  <div style=\'font-size:11px;color:var(--gris);margin-top:6px\'>Nature « Loyer » : loyer CC + quittance automatique. Autres natures : montant libre, sans quittance.</div></div>";}
+function rcNbCalc(){var nb=document.getElementById("rc_nb"),lo=document.getElementById("rc_loyer"),au=document.getElementById("rc_autre");if(!nb)return;if(lo)lo.style.display=nb.value==="Loyer"?"block":"none";if(au)au.style.display=nb.value==="Loyer"?"none":"block";}
 function recCalc(){const sel=document.getElementById("rb2");if(!sel)return;const b=DB.biens.find(x=>x.id===sel.value);if(!b)return;
  const l=document.getElementById("rc_l"),c=document.getElementById("rc_c"),t=document.getElementById("rc_t");
  if(l)l.textContent=b.loyer?eur(b.loyer):"—";if(c)c.textContent=b.charges?eur(b.charges):"—";if(t)t.textContent=eur((b.loyer||0)+(b.charges||0));}
@@ -569,6 +572,12 @@ function mailModal(corps){openModal("<div style='display:flex;justify-content:sp
  +"<textarea id='mm_tx' rows='10'>"+esc(corps)+"</textarea>"
  +"<button class='btn g grand' onclick=\"var t=document.getElementById('mm_tx');t.select();try{navigator.clipboard.writeText(t.value)}catch(e){document.execCommand('copy')};toast('Corps copié ✓')\">📋 Copier le texte</button>");}
 function mailAttr(mail,sujet,corps){return ("mailTo("+JSON.stringify(String(mail))+","+JSON.stringify(String(sujet))+","+JSON.stringify(String(corps))+")").replace(/'/g,"&#39;");}
+function loyerMois(b){if(b.statut!=="Loué"||!b.loyer)return"";
+ const auj=new Date(),mm=auj.getFullYear()+"-"+String(auj.getMonth()+1).padStart(2,"0");
+ const paye=DB.recettes.some(rc=>rc.bien===b.id&&(rc.date||"").slice(0,7)===mm);
+ const quitt=DB.quittances.some(q=>q.bien===b.id&&(q.date||"").slice(0,7)===mm);
+ const ml=auj.toLocaleDateString("fr-FR",{month:"short"});
+ return "<span style='float:right;font-size:9px;background:"+(paye?"#16a34a":"#64748b")+";color:#fff;border-radius:6px;padding:1px 5px;margin-top:2px;margin-left:4px'>"+(paye?"✓":"⏳")+" "+ml+(quitt?" 🧾":"")+"</span>";}
 let quitIdx=null;
 function voirQuit(i){quitIdx=i;view="quit";render();}
 function quittance(){const q=DB.quittances[quitIdx==null?DB.quittances.length-1:quitIdx],b=DB.biens.find(x=>x.id===q.bien),d=new Date().toLocaleDateString("fr-FR");
