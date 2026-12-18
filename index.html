@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.12.6";
+const VERSION="0.12.7";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -292,7 +292,7 @@ function ficheBien(){
   <button class="btn" style="background:#7c3aed" onclick="vueEDL('${bienId}','sortant')">📷 EDL sortant</button>
   <button class="btn" style="background:#0891b2" onclick="importModal('${bienId}')">📥 Importer un document</button>
   ${DB.edls.some(e=>e.bien===bienId)?`<button class="btn gr" onclick="view='edlliste';render()">📂 EDL enregistrés (${DB.edls.filter(e=>e.bien===bienId).length})</button>`:""}</div>
- ${relHtml(bienId)}${actHtml(bienId)}${mvHtml(bienId)}`;}
+ ${relHtml(bienId)}${demHtml(bienId)}${actHtml(bienId)}${mvHtml(bienId)}`;}
 
 let formDep={};
 function vueDep(bid){view="dep";formDep={bien:bid||"",date:new Date().toISOString().slice(0,10),rubrique:"224 · Entretien et réparations"};render();}
@@ -521,6 +521,43 @@ function actCycle(i){const a=DB.actions[i];if(!a)return;
  a.etat=a.etat==="a_faire"?"cours":a.etat==="cours"?"fait":"a_faire";
  save();render();toast("Action : "+(a.etat==="fait"?"faite ✓":a.etat==="cours"?"en cours":"à faire"));}
 function actDel(bid,i){if(!confirm("Supprimer cette action ?"))return;DB.actions.splice(i,1);save();closeModal();render();toast("Action supprimée");}
+function demHtml(bid){const ds=(DB.demandes||[]).filter(d=>d.bien===bid);
+ let h="<div class='card'><b>📮 Suivi des demandes</b>";
+ if(!ds.length)h+="<div style='font-size:12px;color:var(--gris)'>Aucune demande suivie. Trace ici tes demandes (attestation, régularisation, travaux…) pour montrer ton avancement.</div>";
+ h+=ds.map(d=>{const di=DB.demandes.indexOf(d);
+  const badge=d.etat==="reponse"?"✅ Réponse reçue le "+fmtD(d.dateRep||d.date):d.etat==="clos"?"✔️ Clôturée":"📮 <b>Demande en cours</b> — "+String(d.canal||"mail").toLowerCase()+" du "+fmtD(d.date);
+  return "<div class='kv'><span><b>"+esc(d.sujet||"Demande")+"</b><br><small style='font-weight:400;color:var(--gris)'>"+badge+(d.notes?" · "+esc(d.notes):"")+"</small></span><span>"+(d.etat==="cours"?"<button class='btn' style='padding:2px 8px' onclick='demRep("+di+")'>✅ Réponse</button> ":"")+"<button class='btn' style='padding:2px 8px' onclick='demModal(\""+bid+"\","+di+")'>✎</button></span></div>";}).join("");
+ h+="<button class='btn g grand' onclick='demModal(\""+bid+"\",\"new\")'>＋ Suivre une demande</button></div>";
+ return h;}
+function demModal(bid,i){const ds=DB.demandes||[];const d=(i!=="new"&&i>=0)?ds[i]:null;
+ openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>"+(d?"✎ Modifier la demande":"＋ Suivre une demande")+"</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +fld("Sujet (attestation, régul. charges…)",d&&d.sujet,"dm_su")
+ +"<label>Canal</label><select id='dm_ca'>"+["Mail","Courrier","Téléphone","En ligne","Autre"].map(c=>"<option"+(((d?d.canal:"Mail")===c)?" selected":"")+">"+c+"</option>").join("")+"</select>"
+ +"<label>Date de l'envoi</label><input type='date' id='dm_da' value='"+(d&&d.date||new Date().toISOString().slice(0,10))+"'>"
+ +"<label>État</label><select id='dm_st'><option value='cours'"+(!d||d.etat==="cours"?" selected":"")+">📮 Demande en cours</option><option value='reponse'"+(d&&d.etat==="reponse"?" selected":"")+">✅ Réponse reçue</option><option value='clos'"+(d&&d.etat==="clos"?" selected":"")+">✔️ Clôturée</option></select>"
+ +"<label>Date de la réponse</label><input type='date' id='dm_dr' value='"+(d&&d.dateRep||"")+"'>"
+ +"<label>Notes</label><textarea id='dm_no' rows='2'>"+esc(d&&d.notes)+"</textarea>"
+ +"<button class='btn g grand' onclick=\"demSave('"+bid+"',"+(d?i:-1)+")\">💾 Enregistrer</button>"+(d?"<button class='btn r grand' onclick=\"demDel('"+bid+"',"+i+")\">🗑 Supprimer</button>":""));}
+function demSave(bid,i){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};
+ const su=v("dm_su");if(!su){toast("Sujet obligatoire");return;}
+ if(!DB.demandes)DB.demandes=[];
+ const e={bien:bid,sujet:su,canal:document.getElementById("dm_ca").value,date:v("dm_da")||new Date().toISOString().slice(0,10),etat:document.getElementById("dm_st").value,dateRep:v("dm_dr"),notes:v("dm_no")};
+ if(e.etat==="reponse"&&!e.dateRep)e.dateRep=new Date().toISOString().slice(0,10);
+ if(i>=0)DB.demandes[i]=e;else DB.demandes.push(e);
+ save();closeModal();render();toast("Demande suivie ✓");}
+function demRep(i){const d=DB.demandes[i];if(!d)return;
+ d.etat="reponse";d.dateRep=new Date().toISOString().slice(0,10);
+ save();render();toast("✅ Réponse reçue le "+fmtD(d.dateRep));}
+function demDel(bid,i){if(!confirm("Supprimer ce suivi de demande ?"))return;DB.demandes.splice(i,1);save();closeModal();render();toast("Suivi supprimé");}
+function demLog(bid,sujet,canal){if(!DB.demandes)DB.demandes=[];
+ const today=new Date().toISOString().slice(0,10);
+ const ex=DB.demandes.find(d=>d.bien===bid&&d.sujet===sujet&&d.etat==="cours");
+ if(ex){ex.date=today;ex.canal=canal;}
+ else DB.demandes.push({bien:bid,sujet:sujet,canal:canal,date:today,etat:"cours"});
+ save();toast("📮 Demande en cours — "+String(canal).toLowerCase()+" du "+fmtD(today));}
+function assurGo(bid,mail,sujet,corps){demLog(bid,"Mise à jour attestation d'assurance","Mail");mailTo(mail,sujet,corps);}
+function mailAttrDem(bid,mail,sujet,corps){return ("assurGo("+JSON.stringify(String(bid))+","+JSON.stringify(String(mail))+","+JSON.stringify(String(sujet))+","+JSON.stringify(String(corps))+")").replace(/'/g,"&#39;");}
+
 function mailTo(mail,sujet,corps){corps=String(corps||"");
  const go=()=>{window.location.href="mailto:"+mail+"?subject="+encodeURIComponent(sujet||"")+"&body="+encodeURIComponent(corps);};
  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(corps).then(()=>{toast("Corps du mail copié ✓ — colle-le (Ctrl+V) si le corps du mail ouvert est vide");go();},()=>{mailModal(corps);go();});}
@@ -898,7 +935,7 @@ function assurHtml(bid){const bn=DB.biens.find(x=>x.id===bid);
  if(!bn||!loc)return "";
  const mo=getModele("assur");
  const corps=String(mo.corps||"").replace(/\{loc\}/g,loc.nom||"locataire").replace(/\{bien\}/g,bn.nom).replace(/\{mail\}/g,loc.mail||"");
- const btn=loc.mail?"<button class='btn' style='margin-top:6px' onclick='"+mailAttr(loc.mail,"Assurance des risques locatifs — "+bn.nom,corps)+"'>✉️ Envoyer la demande d'attestation (modèle « "+esc(mo.titre)+" »)</button>":"<div style='font-size:12px;color:#b91c1c'>⚠️ Pas d'email renseigné pour ce locataire — complète sa fiche.</div>";
+ const btn=loc.mail?"<button class='btn' style='margin-top:6px' onclick='"+mailAttrDem(bid,loc.mail,"Assurance des risques locatifs — "+bn.nom,corps)+"'>✉️ Envoyer la demande d'attestation (modèle « "+esc(mo.titre)+" »)</button>":"<div style='font-size:12px;color:#b91c1c'>⚠️ Pas d'email renseigné pour ce locataire — complète sa fiche.</div>";
  const comp=loc.comp?" · Compagnie : <b>"+esc(loc.comp)+"</b>":"";
  if(!loc.assur)return "<div class='card' style='background:#fef2f2'><b>🛡️ Assurance locataire : non renseignée</b><div style='font-size:12px'>Aucune date d'attestation pour "+esc(loc.nom||"le locataire")+". Demande le certificat par mail, puis renseigne la date anniversaire dans sa fiche pour activer le rappel annuel.</div>"+btn+"</div>";
  const auj=new Date();const a=new Date(loc.assur);
@@ -965,9 +1002,9 @@ function doImportMode(fusion){const j=pendingImport;if(!j)return;
   if(!DB.notes)DB.notes=[];(j.notes||[]).forEach(x=>{if(!DB.notes.some(n=>JSON.stringify(n)===JSON.stringify(x)))DB.notes.push(x);});
   if(!DB.modeles)DB.modeles=[];(j.modeles||[]).forEach(x=>{if(!DB.modeles.some(mo=>mo.id===x.id))DB.modeles.push(x);});
   if(!DB.releves)DB.releves=[];(j.releves||[]).forEach(x=>{if(!DB.releves.some(rl=>rl.bien===x.bien&&rl.compteur===x.compteur&&rl.date===x.date))DB.releves.push(x);});
-  if(!DB.actions)DB.actions=[];(j.actions||[]).forEach(x=>{if(!DB.actions.some(ac=>ac.bien===x.bien&&(ac.num===x.num||ac.libelle===x.libelle)))DB.actions.push(x);});
+  if(!DB.actions)DB.actions=[];(j.actions||[]).forEach(x=>{if(!DB.actions.some(ac=>ac.bien===x.bien&&(ac.num===x.num||ac.libelle===x.libelle)))DB.actions.push(x);});if(!DB.demandes)DB.demandes=[];(j.demandes||[]).forEach(x=>{if(!DB.demandes.some(d2=>d2.bien===x.bien&&d2.sujet===x.sujet&&d2.date===x.date))DB.demandes.push(x);});
   toast("Fusion effectuée ✓ (données ajoutées sans doublons)");
- }else{DB=j;if(!DB.edls)DB.edls=[];if(!DB.locataires)DB.locataires=[];if(!DB.modeles)DB.modeles=[];if(!DB.releves)DB.releves=[];if(!DB.actions)DB.actions=[];toast("Base remplacée ✓ (exemple fictif supprimé)");}
+ }else{DB=j;if(!DB.edls)DB.edls=[];if(!DB.locataires)DB.locataires=[];if(!DB.modeles)DB.modeles=[];if(!DB.releves)DB.releves=[];if(!DB.actions)DB.actions=[];if(!DB.demandes)DB.demandes=[];toast("Base remplacée ✓ (exemple fictif supprimé)");}
  pendingImport=null;save();closeModal();view="accueil";render();}
 
 function demoData(){
