@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.12.7";
+const VERSION="0.12.8";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -99,6 +99,7 @@ function echeances(){
   const late=nd<dRef;out.push({d:late?dRef:nd,t:"Relevés compteurs d'eau à transmettre au syndic — "+bn2.nom,c:late?"red":"orange",b:bn2.id});});
  (DB.actions||[]).forEach(a=>{if(a.etat==="fait"||!a.bien)return;if(a.eche!=="Urgent"&&a.eche!=="0 à 1 an")return;const bn2=DB.biens.find(x=>x.id===a.bien);if(!bn2)return;
   out.push({d:dRef,t:"Plan d'actions "+(a.eche==="Urgent"?"(urgent) ":"")+"— "+String(a.libelle||"").slice(0,42),c:a.eche==="Urgent"?"red":"yellow",b:a.bien});});
+ (DB.appels||[]).forEach(a=>{if(a.paye)return;const li=String(a.limite||"");if(li&&dRef.getTime()<=new Date(li).getTime()+7*864e5)return;const b0=DB.biens.find(x=>x.id===(a.biens||[])[0]);if(!b0)return;out.push({d:(li&&new Date(li)>dRef)?new Date(li):dRef,t:"Charges syndic à payer — "+(a.titre||"appel de fonds")+" ("+eur(a.montant||0)+")",c:"red",b:b0.id});});
  [[8,30],[11,30]].forEach(m=>out.push({d:new Date(Y,m[0],m[1]),t:"Charges copro trimestrielles",c:"orange"}));
  out.push({d:new Date(Y,9,15),t:"Taxe foncière — avis à déposer",c:"yellow"});
  out.push({d:new Date(Y,4,30),t:"Déclaration impôts (2042/2044/2072)",c:"green"});
@@ -292,7 +293,7 @@ function ficheBien(){
   <button class="btn" style="background:#7c3aed" onclick="vueEDL('${bienId}','sortant')">📷 EDL sortant</button>
   <button class="btn" style="background:#0891b2" onclick="importModal('${bienId}')">📥 Importer un document</button>
   ${DB.edls.some(e=>e.bien===bienId)?`<button class="btn gr" onclick="view='edlliste';render()">📂 EDL enregistrés (${DB.edls.filter(e=>e.bien===bienId).length})</button>`:""}</div>
- ${relHtml(bienId)}${demHtml(bienId)}${actHtml(bienId)}${mvHtml(bienId)}`;}
+ ${relHtml(bienId)}${demHtml(bienId)}${appHtml(bienId)}${actHtml(bienId)}${mvHtml(bienId)}`;}
 
 let formDep={};
 function vueDep(bid){view="dep";formDep={bien:bid||"",date:new Date().toISOString().slice(0,10),rubrique:"224 · Entretien et réparations"};render();}
@@ -557,6 +558,42 @@ function demLog(bid,sujet,canal){if(!DB.demandes)DB.demandes=[];
  save();toast("📮 Demande en cours — "+String(canal).toLowerCase()+" du "+fmtD(today));}
 function assurGo(bid,mail,sujet,corps){demLog(bid,"Mise à jour attestation d'assurance","Mail");mailTo(mail,sujet,corps);}
 function mailAttrDem(bid,mail,sujet,corps){return ("assurGo("+JSON.stringify(String(bid))+","+JSON.stringify(String(mail))+","+JSON.stringify(String(sujet))+","+JSON.stringify(String(corps))+")").replace(/'/g,"&#39;");}
+function appHtml(bid){const as=(DB.appels||[]).filter(a=>(a.biens||[]).indexOf(bid)>=0);
+ let h="<div class='card'><b>🏢 Appels de fonds syndic</b>";
+ if(!as.length)h+="<div style='font-size:12px;color:var(--gris)'>Aucun appel de fonds. Enregistre l'appel reçu (un ou plusieurs lots) : l'outil te rappelle de payer et crée les dépenses syndic au moment du paiement.</div>";
+ const auj=new Date().toISOString().slice(0,10);
+ h+=as.map(a=>{const ai=DB.appels.indexOf(a);
+  const st=a.paye?"✅ Payé le "+fmtD(a.datePaye):(a.limite&&auj>addJ(a.limite,7)?"🔴 <b>À PAYER</b> — limite le "+fmtD(a.limite):a.limite?"Limite le "+fmtD(a.limite):"⏳ À payer (pas de date limite)");
+  return "<div class='kv'><span><b>"+esc(a.titre||"Appel de fonds")+"</b> · "+eur(a.montant||0)+"<br><small style='font-weight:400;color:var(--gris)'>"+st+" · "+(a.biens||[]).length+" lot(s)"+(a.notes?" · "+esc(a.notes):"")+"</small></span><span>"+(a.paye?"":"<button class='btn' style='padding:2px 8px' onclick='appelPaye("+ai+")'>✅ Payé</button> ")+"<button class='btn' style='padding:2px 8px' onclick='appelModal("+ai+",\""+bid+"\")'>✎</button></span></div>";}).join("");
+ h+="<button class='btn g grand' onclick='appelModal(-1,\""+bid+"\")'>＋ Enregistrer un appel de fonds</button></div>";
+ return h;}
+function addJ(iso,j){const d=new Date(iso);d.setDate(d.getDate()+j);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+function appelModal(i,bid){if(!DB.appels)DB.appels=[];const a=(i>=0)?DB.appels[i]:null;const pre=a?(a.biens||[]):[bid];
+ openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>"+(a?"✎ Modifier l'appel de fonds":"＋ Appel de fonds reçu")+"</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +fld("Titre / période (ex : T1 2027)",a&&a.titre,"ap_ti")
+ +"<label>Lots concernés (plusieurs = appel groupé)</label>"+DB.biens.map(b=>"<label style='font-weight:400'><input type='checkbox' id='ap_b_"+b.id+"'"+(pre.indexOf(b.id)>=0?" checked":"")+"> "+esc(b.nom)+"</label>").join("")
+ +"<label>Date de réception</label><input type='date' id='ap_re' value='"+((a&&a.recu)||new Date().toISOString().slice(0,10))+"'>"
+ +"<label>Date limite de paiement</label><input type='date' id='ap_li' value='"+((a&&a.limite)||"")+"'>"
+ +fld("Montant total (€)",a&&a.montant,"ap_mo")
+ +"<label>Notes</label><textarea id='ap_no' rows='2'>"+esc(a&&a.notes)+"</textarea>"
+ +"<button class='btn g grand' onclick=\"appelSave("+i+",'"+bid+"')\">💾 Enregistrer</button>"+(a?"<button class='btn r grand' onclick=\"appelDel("+i+")\">🗑 Supprimer</button>":""));}
+function appelSave(i,bid){const v=id=>{const e=document.getElementById(id);return e?String(e.value).trim():"";};
+ const ti=v("ap_ti");if(!ti){toast("Titre obligatoire");return;}
+ const biens=DB.biens.filter(b=>{const e=document.getElementById("ap_b_"+b.id);return e&&e.checked;}).map(b=>b.id);
+ if(!biens.length){toast("Cocher au moins un lot");return;}
+ if(!DB.appels)DB.appels=[];
+ const e={biens:biens,titre:ti,recu:v("ap_re")||new Date().toISOString().slice(0,10),limite:v("ap_li"),montant:parseFloat(v("ap_mo").replace(",","."))||0,notes:v("ap_no"),paye:false,datePaye:"",dep:false};
+ if(i>=0){e.paye=DB.appels[i].paye;e.datePaye=DB.appels[i].datePaye;e.dep=DB.appels[i].dep;DB.appels[i]=e;}else DB.appels.push(e);
+ save();closeModal();render();toast("Appel de fonds enregistré ✓");}
+function appelPaye(i){const a=DB.appels[i];if(!a)return;
+ a.paye=true;a.datePaye=new Date().toISOString().slice(0,10);
+ if(!a.dep&&(a.biens||[]).length){const part=Math.round((a.montant/a.biens.length)*100)/100;
+  a.biens.forEach(bid2=>{DB.depenses.push({bien:bid2,montant:part,date:a.datePaye,fournisseur:"Syndic",rubrique:"229/230 · Syndic : provisions et régularisation",desc:a.titre,annee:+a.datePaye.slice(0,4)});});
+  a.dep=true;toast("✅ Payé — "+a.biens.length+" dépense(s) syndic créée(s) ("+eur(part)+" / lot)");}
+ else toast("✅ Payé le "+fmtD(a.datePaye));
+ save();render();}
+function appelDel(i){if(!confirm("Supprimer cet appel de fonds ?"))return;DB.appels.splice(i,1);save();closeModal();render();toast("Appel de fonds supprimé");}
+
 
 function mailTo(mail,sujet,corps){corps=String(corps||"");
  const go=()=>{window.location.href="mailto:"+mail+"?subject="+encodeURIComponent(sujet||"")+"&body="+encodeURIComponent(corps);};
@@ -1002,9 +1039,9 @@ function doImportMode(fusion){const j=pendingImport;if(!j)return;
   if(!DB.notes)DB.notes=[];(j.notes||[]).forEach(x=>{if(!DB.notes.some(n=>JSON.stringify(n)===JSON.stringify(x)))DB.notes.push(x);});
   if(!DB.modeles)DB.modeles=[];(j.modeles||[]).forEach(x=>{if(!DB.modeles.some(mo=>mo.id===x.id))DB.modeles.push(x);});
   if(!DB.releves)DB.releves=[];(j.releves||[]).forEach(x=>{if(!DB.releves.some(rl=>rl.bien===x.bien&&rl.compteur===x.compteur&&rl.date===x.date))DB.releves.push(x);});
-  if(!DB.actions)DB.actions=[];(j.actions||[]).forEach(x=>{if(!DB.actions.some(ac=>ac.bien===x.bien&&(ac.num===x.num||ac.libelle===x.libelle)))DB.actions.push(x);});if(!DB.demandes)DB.demandes=[];(j.demandes||[]).forEach(x=>{if(!DB.demandes.some(d2=>d2.bien===x.bien&&d2.sujet===x.sujet&&d2.date===x.date))DB.demandes.push(x);});
+  if(!DB.actions)DB.actions=[];(j.actions||[]).forEach(x=>{if(!DB.actions.some(ac=>ac.bien===x.bien&&(ac.num===x.num||ac.libelle===x.libelle)))DB.actions.push(x);});if(!DB.demandes)DB.demandes=[];(j.demandes||[]).forEach(x=>{if(!DB.demandes.some(d2=>d2.bien===x.bien&&d2.sujet===x.sujet&&d2.date===x.date))DB.demandes.push(x);});if(!DB.appels)DB.appels=[];(j.appels||[]).forEach(x=>{if(!DB.appels.some(y=>(y.biens||[]).join("|")===(x.biens||[]).join("|")&&y.titre===x.titre&&String(y.limite||"")===String(x.limite||"")))DB.appels.push(x);});
   toast("Fusion effectuée ✓ (données ajoutées sans doublons)");
- }else{DB=j;if(!DB.edls)DB.edls=[];if(!DB.locataires)DB.locataires=[];if(!DB.modeles)DB.modeles=[];if(!DB.releves)DB.releves=[];if(!DB.actions)DB.actions=[];if(!DB.demandes)DB.demandes=[];toast("Base remplacée ✓ (exemple fictif supprimé)");}
+ }else{DB=j;if(!DB.edls)DB.edls=[];if(!DB.locataires)DB.locataires=[];if(!DB.modeles)DB.modeles=[];if(!DB.releves)DB.releves=[];if(!DB.actions)DB.actions=[];if(!DB.demandes)DB.demandes=[];if(!DB.appels)DB.appels=[];toast("Base remplacée ✓ (exemple fictif supprimé)");}
  pendingImport=null;save();closeModal();view="accueil";render();}
 
 function demoData(){
