@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.12.4";
+const VERSION="0.12.5";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -761,7 +761,7 @@ function adminHtml(){
   <button class="btn" onclick="loadDemo()">🎬 Base de démonstration (fictive)</button>
   <button class="btn r" onclick="if(confirm('Tout effacer et repartir de la base initiale ?')){DB=seed();save();render()}">↺ Réinitialiser</button>
   <div style="font-size:11px;color:var(--gris);margin-top:8px">${DB.recettes.length} loyers · ${DB.depenses.length} dépenses · ${DB.edls.length} EDL. Base alimentable en permanence.</div></div>
- <div class="card"><b>🚧 Prochaines briques</b><div style="font-size:12px;line-height:1.8">Génération PDF/DOCX · Imports PDF/Word · Agenda Google/Apple · IRL INSEE · Module syndics · Export xlsx</div></div></div></div>`;}
+</div></div>`;}
 function avenantModal(bid){
  const b=DB.biens.find(x=>x.id===bid);if(!b)return;
  const enp=DB.locataires.filter(x=>x.bienId===bid&&String(x.statut||"").includes("en place"));
