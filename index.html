@@ -71,7 +71,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.14.5";
+const VERSION="0.14.6";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -554,6 +554,10 @@ function dbxClientId(){return (localStorage.getItem("dbx_client")||"").trim();}
 function dbxRedirect(){return window.location.origin+window.location.pathname;}
 function dbxCfg(){if(!DB.dbx)DB.dbx={dnom:"GestionImmo",edlDnom:"Immo-GitHub",auto:false};return DB.dbx;}
 function dbxPath(nom){const d=String(dbxCfg().dnom||"GestionImmo").trim();return "/"+d.replace(/\/+$/,"").replace(/^\/+/, "")+"/"+nom;}
+function dbxBaseNom(){const n=String(dbxCfg().bnom||"").trim().replace(/^\/+/, "");return (n&&/\.json$/i.test(n))?n:"base-immo.json";}
+async function dbxListeBases(){try{const r=await dbxReq("https://api.dropboxapi.com/2/files/list_folder",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:"/"+String(dbxCfg().dnom||"GestionImmo").trim().replace(/^\/+/, "").replace(/\/+$/,""),recursive:false,limit:100})});
+ if(!r||!r.ok)return [];const j=JSON.parse(await r.text());
+ return (j.entries||[]).filter(function(e){return e[".tag"]==="file"&&/\.json$/i.test(e.name||"")&&/base|immo/i.test(e.name||"");}).sort(function(a,b){return String(b.server_modified||"").localeCompare(String(a.server_modified||""));});}catch(e){return [];}}
 function dbxB64u(bytes){let s="";bytes.forEach(b=>s+=String.fromCharCode(b));return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
 async function dbxChallenge(v){const d=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v));return dbxB64u(new Uint8Array(d));}
 function dbxVerifier(){return dbxB64u(crypto.getRandomValues(new Uint8Array(32)));}
@@ -601,33 +605,49 @@ async function dbxTest(){const tk=document.getElementById("dbx_tok");if(tk&&tk.v
   let j=null;try{j=JSON.parse(t);}catch(e){}
   toast("\u2705 Jeton valide \u2014 "+((j&&j.name&&j.name.display_name)||j.email||"compte OK"));render();}catch(e){toast("\u26A0\uFE0F Jeton : "+e.message);}}
 async function dbxPush(){window.__dbxPend=false;if(!dbxTok()&&!dbxRefreshTok()){toast("\u26A0\uFE0F Dropbox non configur\u00E9 (R\u00E9glages)");return;}
- try{let sm=null;
-  try{const m=await dbxReq("https://api.dropboxapi.com/2/files/get_metadata",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:dbxPath("base-gestion-immo.json"),include_deleted:false})});
-   if(m&&m.ok){const mj=JSON.parse(await m.text());sm=mj.server_modified||null;}}catch(e2){}
+ try{let sm=null;const cur=dbxPath(dbxBaseNom());
+  const vues=[cur,dbxPath("base-gestion-immo.json")];
+  for(let vi=0;vi<vues.length;vi++){try{const m=await dbxReq("https://api.dropboxapi.com/2/files/get_metadata",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:vues[vi],include_deleted:false})});
+   if(m&&m.ok){const mj=JSON.parse(await m.text());if(mj.server_modified&&(!sm||mj.server_modified>sm))sm=mj.server_modified;}}catch(e2){}}
   const lp=localStorage.getItem("dbx_last_pull");
   if(sm&&lp&&sm>lp){toast("\u26A0\uFE0F Version Dropbox plus r\u00E9cente ("+String(sm).slice(0,16).replace("T"," ")+" UTC) \u2014 \u2B07\uFE0F R\u00E9cup\u00E9rer la base d'abord, envoi annul\u00E9");return;}
+  try{const m0=await dbxReq("https://api.dropboxapi.com/2/files/get_metadata",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:cur,include_deleted:false})});
+   if(m0&&m0.ok){const dd=new Date(),pd=n=>String(n).padStart(2,"0");
+    const arch="/"+String(dbxCfg().dnom||"GestionImmo").trim().replace(/^\/+/, "").replace(/\/+$/,"")+"/archives/"+dbxBaseNom().replace(/\.json$/i,"")+"-"+dd.getFullYear()+pd(dd.getMonth()+1)+pd(dd.getDate())+"-"+pd(dd.getHours())+pd(dd.getMinutes())+pd(dd.getSeconds())+".json";
+    await dbxReq("https://api.dropboxapi.com/2/files/copy_v2",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({from_path:cur,to_path:arch,autorename:true})});}}catch(e5){}
   const corps=JSON.stringify(Object.assign({},DB,{_dbx_sync:new Date().toISOString()}));
-  const r=await dbxReq("https://content.dropboxapi.com/2/files/upload",{method:"POST",headers:{"Content-Type":"application/octet-stream","Dropbox-API-Arg":JSON.stringify({path:dbxPath("base-gestion-immo.json"),mode:"overwrite",mute:false})},body:corps});
+  const r=await dbxReq("https://content.dropboxapi.com/2/files/upload",{method:"POST",headers:{"Content-Type":"application/octet-stream","Dropbox-API-Arg":JSON.stringify({path:cur,mode:"overwrite",mute:false})},body:corps});
   if(!r)return;
   const t=await r.text();if(!r.ok)throw new Error("HTTP "+r.status+" \u2014 "+t.slice(0,140));
   localStorage.setItem("dbx_last",new Date().toISOString());
-  try{const m2=await dbxReq("https://api.dropboxapi.com/2/files/get_metadata",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:dbxPath("base-gestion-immo.json")})});if(m2&&m2.ok){const sm2=(JSON.parse(await m2.text())).server_modified||null;if(sm2)localStorage.setItem("dbx_last_pull",sm2);}}catch(e3){}
+  try{const m2=await dbxReq("https://api.dropboxapi.com/2/files/get_metadata",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:cur})});if(m2&&m2.ok){const sm2=(JSON.parse(await m2.text())).server_modified||null;if(sm2)localStorage.setItem("dbx_last_pull",sm2);}}catch(e3){}
   render();toast("\u2601\uFE0F Base envoy\u00E9e sur Dropbox \u2713");
  }catch(e){toast("\u26A0\uFE0F Envoi Dropbox : "+e.message);}}
 function dbxFlush(){if(window.__dbxPend&&DB.dbx&&DB.dbx.auto&&(localStorage.getItem("dbx_token")||localStorage.getItem("dbx_refresh"))){clearTimeout(window.__dbxT);dbxPush();}}
 window.addEventListener("pagehide",dbxFlush);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")dbxFlush();});
 async function dbxPull(){if(!dbxTok()&&!dbxRefreshTok()){toast("\u26A0\uFE0F Dropbox non configur\u00E9 (R\u00E9glages)");return;}
- try{const r=await dbxReq("https://content.dropboxapi.com/2/files/download",{method:"POST",headers:{"Dropbox-API-Arg":JSON.stringify({path:dbxPath("base-gestion-immo.json")})}});
-  if(!r)return;
-  const t=await r.text();if(r.status===409){toast("\u26A0\uFE0F base-gestion-immo.json introuvable \u2014 envoie d'abord la base");return;}
-  if(!r.ok)throw new Error("HTTP "+r.status+" \u2014 "+t.slice(0,140));
-  const d=JSON.parse(t);
+ try{let src=null;
+  const essais=[dbxPath(dbxBaseNom()),dbxPath("base-gestion-immo.json")];
+  for(let ei=0;ei<essais.length;ei++){const r=await dbxReq("https://content.dropboxapi.com/2/files/download",{method:"POST",headers:{"Dropbox-API-Arg":JSON.stringify({path:essais[ei]})}});
+   if(!r)return;
+   const t=await r.text();
+   if(r.ok){src={t:t,nom:essais[ei].split("/").pop(),sm:null};break;}
+   if(r.status!==409)throw new Error("HTTP "+r.status+" \u2014 "+t.slice(0,140));}
+  if(!src){const l=await dbxListeBases();
+   if(!l.length){toast("\u26A0\uFE0F Aucun fichier base .json trouv\u00E9 dans Dropbox/"+String(dbxCfg().dnom||"GestionImmo")+" \u2014 envoie d'abord la base");return;}
+   const r2=await dbxReq("https://content.dropboxapi.com/2/files/download",{method:"POST",headers:{"Dropbox-API-Arg":JSON.stringify({path:l[0].path_display})}});
+   if(!r2)return;
+   const t2=await r2.text();if(!r2.ok)throw new Error("HTTP "+r2.status+" \u2014 "+t2.slice(0,140));
+   src={t:t2,nom:l[0].name,sm:l[0].server_modified||null};
+   src.note=l.length+" fichier(s) dans le dossier, la plus r\u00E9cente prise";}
+  const d=JSON.parse(src.t);
   if(!d.biens||!d.recettes){toast("\u26A0\uFE0F Fichier invalide");return;}
-  if(!confirm("Remplacer la base locale par la version Dropbox ("+d.biens.length+" biens) ?"))return;
+  if(!confirm("Remplacer la base locale par la version Dropbox (\u00AB "+src.nom+" \u00BB, "+d.biens.length+" biens) ?"))return;
   const cf=DB.dbx;DB=Object.assign({},d);if(cf)DB.dbx=cf;save();render();
-  try{const m3=await dbxReq("https://api.dropboxapi.com/2/files/get_metadata",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:dbxPath("base-gestion-immo.json")})});if(m3&&m3.ok){const sm3=(JSON.parse(await m3.text())).server_modified||null;if(sm3)localStorage.setItem("dbx_last_pull",sm3);}}catch(e4){}
-  toast("\u2B07\uFE0F Base r\u00E9cup\u00E9r\u00E9e depuis Dropbox \u2713");
+  if(src.sm)localStorage.setItem("dbx_last_pull",src.sm);
+  else{try{const m3=await dbxReq("https://api.dropboxapi.com/2/files/get_metadata",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:dbxPath(src.nom)})});if(m3&&m3.ok){const sm3=(JSON.parse(await m3.text())).server_modified||null;if(sm3)localStorage.setItem("dbx_last_pull",sm3);}}catch(e4){}}
+  toast("\u2B07\uFE0F Base r\u00E9cup\u00E9r\u00E9e : \u00AB "+src.nom+" \u00BB \u2713"+(src.note?" ("+src.note+")":""));
  }catch(e){toast("\u26A0\uFE0F R\u00E9cup Dropbox : "+e.message);}}
 let RELOPEN={};
 function relTog(bid,cm){RELOPEN[bid+"|"+cm]=!RELOPEN[bid+"|"+cm];render();}
@@ -1244,6 +1264,8 @@ function adminHtml(){
  ${dbxRefreshTok()?"<div style='font-size:12px;color:#15803d;margin-top:4px'>✓ Renouvellement automatique actif</div>":"<div style='font-size:12px;color:var(--gris);margin-top:4px'>Dépannage : jeton manuel (expire ~4 h, à recoller)</div>"}
  <label>Jeton d'accès (manuel, dépannage)</label><input type="password" id="dbx_tok" value="${esc(dbxTok())}" onchange="dbxSetTok(this.value)">
  <label>Dossier Dropbox</label><input id="dbx_dnom" value="${esc(dbxCfg().dnom)}" onchange="dbxCfg().dnom=this.value;save()">
+ <label>Nom du fichier de base</label><input id="dbx_bnom" value="${esc(dbxBaseNom())}" onchange="dbxCfg().bnom=this.value;save()">
+ <div style="font-size:11px;color:var(--gris)">Si plusieurs fichiers .json sont présents dans le dossier, la récupération propose automatiquement le plus récent. Avant chaque envoi, l'ancienne base est archivée dans un sous-dossier « archives ».</div>
  <label>Dossier EDL (documents d'état des lieux)</label><input id="dbx_edl" value="${esc(dbxCfg().edlDnom)}" onchange="dbxCfg().edlDnom=this.value;save()">
  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" style="width:auto;margin:0" ${dbxCfg().auto?"checked":""} onchange="dbxCfg().auto=this.checked;save()"> Envoi automatique (5 s après chaque modification)</label>
  <button class="btn" onclick="dbxTest()">✅ Tester la connexion</button>
