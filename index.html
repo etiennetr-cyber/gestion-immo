@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.12.0";
+const VERSION="0.12.1";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -468,7 +468,7 @@ function impSave(bid){const v=id=>{const e=document.getElementById(id);return e?
 function delDoc(bid,did){if(!confirm("Supprimer ce document de la base ? (l\u2019original sur ton ordinateur n\u2019est pas touché)"))return;DB.docs=(DB.docs||[]).filter(d=>d.id!==did);save();importModal(bid);}
 function dbxTok(){return (localStorage.getItem("dbx_token")||"").replace(/[^\x21-\x7E]/g,"").trim();}
 function dbxSetTok(v){v=(v||"").replace(/[^\x21-\x7E]/g,"").trim();v?localStorage.setItem("dbx_token",v):localStorage.removeItem("dbx_token");}
-function dbxCfg(){if(!DB.dbx)DB.dbx={dnom:"GestionImmo",auto:false};return DB.dbx;}
+function dbxCfg(){if(!DB.dbx)DB.dbx={dnom:"GestionImmo",edlDnom:"Immo-GitHub",auto:false};return DB.dbx;}
 function dbxPath(nom){const d=String(dbxCfg().dnom||"GestionImmo").trim();return "/"+d.replace(/\/+$/,"").replace(/^\+/, "")+"/"+nom;}
 async function dbxTest(){const tk=document.getElementById("dbx_tok");if(tk&&tk.value.trim())dbxSetTok(tk.value.trim());
  if(!dbxTok()){toast("⚠️ Colle d'abord le jeton d'accès");return;}
@@ -734,7 +734,7 @@ function valideEDL(){
   (async()=>{try{const d=await api(DT_EDL,"POST",null,Object.assign({},edl,{_type:DT_EDL}));
    DB.edls.push({id:(d&&d.id)||null,type:edl.type,bien:edl.bien,date:edl.date,loc:edl.loc,horodatage:edl.horodatage});
    planSync();}catch(e){toast("⚠ EDL non synchronisé");}})();
- }else{DB.edls.push(edl);save();}
+ }else{DB.edls.push(edl);save();if(localStorage.getItem("dbx_token"))edlDbxUpload(edl);}
  view="edldoc";render();}
 function edlDocHtml(){
  const e=edl,b=DB.biens.find(x=>x.id===e.bien);
@@ -751,6 +751,7 @@ Constaté en présence des parties, pièce par pièce, avec photographies annex�
  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${p.photos.map(ph=>`<img class="ph" src="${ph}">`).join("")}</div></div>`).join("")}
  ${e.sig?`<div class="card"><b>Signature du locataire</b><div style="font-size:11px;color:var(--gris)">Horodatée ${new Date(e.horodatage).toLocaleString("fr-FR")}</div><img src="${e.sig}" style="height:90px;background:#fff;border:1px solid var(--bord);border-radius:8px"></div>`:""}
  <button class="btn grand" onclick="docWordEDL()">📄 Word (photos et signature incluses)</button>
+ <button class="btn grand" onclick="edlDbxUpload(edl)">☁️ Enregistrer dans Dropbox</button>
  <button class="btn grand" onclick="window.print()">🖨️ Imprimer / Enregistrer en PDF</button></div>`;}
 function edlListeHtml(){
  const l=DB.edls.filter(e=>e.bien===bienId);
@@ -804,6 +805,7 @@ function adminHtml(){
  <div style="font-size:11px;color:var(--gris)">Jeton : dropbox.com/developers/apps → Create app (Scoped access · App folder) → Permissions « files.content.write / files.content.read » → Generate access token. L'app crée elle-même le dossier et le fichier base-gestion-immo.json.</div>
  <label>Jeton d'accès</label><input type="password" id="dbx_tok" value="${esc(dbxTok())}" onchange="dbxSetTok(this.value)">
  <label>Dossier Dropbox</label><input id="dbx_dnom" value="${esc(dbxCfg().dnom)}" onchange="dbxCfg().dnom=this.value;save()">
+ <label>Dossier EDL (documents d'état des lieux)</label><input id="dbx_edl" value="${esc(dbxCfg().edlDnom)}" onchange="dbxCfg().edlDnom=this.value;save()">
  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" style="width:auto;margin:0" ${dbxCfg().auto?"checked":""} onchange="dbxCfg().auto=this.checked;save()"> Envoi automatique (5 s après chaque modification)</label>
  <button class="btn" onclick="dbxTest()">✅ Tester la connexion</button>
  <button class="btn g" onclick="dbxPush()">☁️ Envoyer la base</button>
@@ -973,12 +975,20 @@ function docWordQuit(){
  const nomF=(q.date||"").slice(0,7)+" - "+b.nom+" - quittance";
  const corps="<h3>Quittance de loyer — "+q.mois+"</h3><p>Je soussigné, "+(DB.proprio||"le bailleur")+", propriétaire du logement situé "+(b.adresse||b.nom)+" ("+b.nom+"),<br>déclare avoir reçu de "+(q.loc||"—")+" la somme de <b>"+eur(q.montant)+"</b> (montant total"+(det?" : "+det:"")+"),<br>au titre du loyer et des charges du mois de "+q.mois+", et lui en donne quittance,<br>sous réserve de tous mes droits.</p><p>Quittance établie le "+new Date().toLocaleDateString("fr-FR")+".</p>";
  docWord(nomF,corps);}
-function docWordEDL(){
- const e=edl,b=DB.biens.find(x=>x.id===e.bien);
- let h="<h3>État des lieux "+e.type+" — "+b.nom+"</h3><p><b>Adresse :</b> "+(b.adresse||"—")+"<br><b>Locataire :</b> "+(e.loc||"—")+"<br><b>Bailleur :</b> "+(DB.proprio||"—")+"<br><b>Date :</b> "+fmtD(e.date)+" — "+new Date(e.horodatage).toLocaleString("fr-FR")+"</p>";
- (e.pieces||[]).forEach(p=>{h+="<h4>"+p.nom+"</h4><p>"+(p.obs||"—")+"</p>"+p.photos.map(x=>'<img src="'+x+'" style="max-width:300px">').join("")});
+function edlCorps(e){const b=DB.biens.find(x=>x.id===e.bien)||{};
+ let h="<h3>État des lieux "+e.type+" — "+b.nom+"</h3><p><b>Adresse :</b> "+(b.adresse||"—")+"<br><b>Locataire :</b> "+(e.loc||"—")+"<br><b>Bailleur :</b> "+(DB.proprio||"—")+"<br><b>Date :</b> "+fmtD(e.date)+" — "+new Date((e.horodatage||e.date)).toLocaleString("fr-FR")+"</p>";
+ (e.pieces||[]).forEach(p=>{h+="<h4>"+p.nom+"</h4><p>"+(p.obs||"—")+"</p>"+(p.photos||[]).map(x=>'<img src="'+x+'" style="max-width:300px">').join("")});
  if(e.sig)h+="<h4>Signature du locataire</h4><img src='"+e.sig+"' style='max-width:200px'>";
- docWord("EDL_"+e.type+"_"+b.nom,h);}
+ return {nom:"EDL_"+e.type+"_"+(b.nom||"logement")+"_"+(e.date||""),corps:h};}
+function docWordEDL(){const d=edlCorps(edl);docWord(d.nom,d.corps);}
+async function edlDbxUpload(e){if(!dbxTok()){toast("\u26A0\uFE0F Dropbox non configur\u00E9 (R\u00E9glages)");return;}
+ try{const d=edlCorps(e),nom=d.nom.replace(/[^\w\-]+/g,"_")+".doc";
+  const corps="\ufeff<html><head><meta charset='UTF-8'></head><body style='font-family:Calibri,Arial,sans-serif'>"+d.corps+"</body></html>";
+  const dossier=String(dbxCfg().edlDnom||"Immo-GitHub").trim().replace(/^\/+/, "").replace(/\/+$/, "");
+  const r=await fetch("https://content.dropboxapi.com/2/files/upload",{method:"POST",headers:{Authorization:"Bearer "+dbxTok(),"Content-Type":"application/octet-stream","Dropbox-API-Arg":JSON.stringify({path:"/"+dossier+"/"+nom,mode:"add",autorename:true,mute:false})},body:corps});
+  const t=await r.text();if(!r.ok)throw new Error("HTTP "+r.status+" \u2014 "+t.slice(0,140));
+  toast("\u2601\uFE0F EDL enregistr\u00E9 dans Dropbox/"+dossier+" \u2713");
+ }catch(e2){toast("\u26A0\uFE0F Envoi EDL Dropbox : "+e2.message);}}
 let pendingImport=null;
 function bilanHtml(db){
  const by=db.biens||[],edlRef=by.filter(b=>b.edlRef).map(b=>b.nom+" ("+(b.edlRef.date||"sans date")+", "+(b.edlRef.sections||[]).length+" sections)");
