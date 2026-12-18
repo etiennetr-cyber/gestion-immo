@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.13.4";
+const VERSION="0.13.5";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -73,7 +73,10 @@ let DB=seed();
 const SYNDICS_SEED=[
  {nom:"IMMO2M — Cabinet Immo 2M",adresse:"2 avenue Louis Bozzo, 83000 Toulon",tel:"04 94 31 50 94",mail:"",site:"https://www.immo2m.com",rcs:"SIRET 504 267 188 00010 · RCS Toulon · NAF 6831Z",contacts:[]},
  {nom:"Foncia Toulon — Montebello",adresse:"95 rue Montebello, 83000 Toulon",tel:"04 94 09 50 50",mail:"",site:"https://fr.foncia.com",rcs:"Foncia (réseau national)",contacts:[]},
- {nom:"La Comtesse Immobilier Toulon (ex Immobilière du Cap Brun)",adresse:"10 rue Jean-Philippe Rameau, 83000 Toulon",tel:"04 94 46 74 74",mail:"",site:"https://www.lacomtesse.fr",rcs:"SIREN 401 521 208 · RCS Toulon",contacts:[{nom:"DULHOSTE Delphine",role:"Comptable",tel:"07 83 55 85 44",mail:""},{nom:"COLIN Juan",role:"Responsable",tel:"07 86 48 91 73",mail:""}]}
+ {nom:"La Comtesse Immobilier Toulon (ex Immobilière du Cap Brun)",adresse:"10 rue Jean-Philippe Rameau, 83000 Toulon",tel:"04 94 46 74 74",mail:"",site:"https://www.lacomtesse.fr",rcs:"SIREN 401 521 208 · RCS Toulon",contacts:[{nom:"DULHOSTE Delphine",role:"Comptable",tel:"07 83 55 85 44",mail:""},{nom:"COLIN Juan",role:"Responsable",tel:"07 86 48 91 73",mail:""}]},
+ {nom:"Mourillon Immobilier",adresse:"19 rue Castillon, 83000 Toulon",tel:"04 94 41 61 28",mail:"transaction@mourillon-immobilier.fr",site:"https://www.mourillon-immobilier.fr",rcs:"SIRET 992 107 953 00018 · RCS Toulon",contacts:[]},
+ {nom:"France Transactions Toulon",adresse:"11 boulevard du Dr Cuneo, 83000 Toulon",tel:"04 94 41 17 27",mail:"",site:"https://www.francetransactions.fr",rcs:"France Transactions (depuis 1972) · FNAIM",contacts:[]},
+ {nom:"Royal Immo Toulon",adresse:"15 rue Lamalgue, 83000 Toulon",tel:"04 94 31 25 25",mail:"",site:"https://www.royal-immo.fr",rcs:"Royal Immo · FNAIM",contacts:[]}
 ];
 let user=null,view="accueil",bienId=null,pin="";
 const $=h=>document.getElementById("app");
@@ -82,6 +85,8 @@ const eur=n=>n.toLocaleString("fr-FR",{style:"currency",currency:"EUR"});
  DB=JSON.parse(localStorage.getItem(CLE)||"null")||seed();
  if(!DB.version){DB=seed();}
  if(!Array.isArray(DB.syndics))DB.syndics=SYNDICS_SEED.map(x=>({...x,contacts:(x.contacts||[]).map(c=>({...c}))}));
+ if(!Array.isArray(DB.syndicsDone))DB.syndicsDone=[];
+ SYNDICS_SEED.forEach(sx=>{if(!DB.syndicsDone.includes(sx.nom)&&!DB.syndics.some(y=>y.nom===sx.nom))DB.syndics.push({...sx,contacts:(sx.contacts||[]).map(c=>({...c}))});DB.syndicsDone.push(sx.nom);});
  render();
 })();
 function seedModeles(){if(!DB.modeles)DB.modeles=[];["assur","quittance","relance","revision","depart"].forEach(k=>{if(!DB.modeles.some(mo=>mo.id===k))DB.modeles.unshift({id:k,titre:DEFAUTS[k].titre,corps:DEFAUTS[k].corps});});}
