@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.13.3";
+const VERSION="0.13.4";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -1116,6 +1116,11 @@ function diagHtml(bid){const bn=DB.biens.find(x=>x.id===bid);if(!bn)return"";
   else if(v)txt=v.slice(0,44);
   return "<div class='kv'><span>"+esc(d.type||"Diagnostic")+"</span><span style='font-size:11px;text-align:right'><b style='color:"+col+"'>"+esc(String(d.resultat||d.note||"—").slice(0,44))+"</b><br><small style='font-weight:400;color:var(--gris)'>"+txt+(d.date?" · établi le "+fmtD(d.date):"")+(d.diagnostiqueur?" · "+esc(String(d.diagnostiqueur).slice(0,30)):"")+"</small></span></div>";}).join("");
  return "<div class='card'>"+(exp?"<span style='float:right;font-size:10px;background:#fee2e2;color:#b91c1c;font-weight:700;border-radius:999px;padding:2px 8px'>⚠ "+exp+" périmé"+(exp>1?"s":"")+"</span>":"")+"<b style='cursor:pointer' onclick=\"DIAGOPEN['"+bid+"']=!DIAGOPEN['"+bid+"'];render()\">"+(op?"▾":"▸")+" 🩺 Diagnostics ("+dg.length+")</b>"+(op?(exp?"<div style='font-size:11px;color:#dc2626'>⚠️ "+exp+" diagnostic(s) périmé(s) — à refaire</div>":"")+lignes:"")+"</div>";}
+function assurSave(bid){const loc=DB.locataires.filter(x=>x.bienId===bid).find(x=>String(x.statut||"").includes("en place"));
+ if(!loc){toast("Aucun locataire en place pour ce logement");return;}
+ const d=document.getElementById("af_d_"+bid),c=document.getElementById("af_c_"+bid);
+ loc.assur=d?String(d.value).trim():"";loc.comp=c?String(c.value).trim():"";
+ save();render();toast("Assurance locataire enregistrée ✓");}
 function assurHtml(bid){const bn=DB.biens.find(x=>x.id===bid);
  const loc=DB.locataires.filter(x=>x.bienId===bid).find(x=>String(x.statut||"").includes("en place"));
  if(!bn||!loc)return "";
@@ -1123,14 +1128,15 @@ function assurHtml(bid){const bn=DB.biens.find(x=>x.id===bid);
  const corps=String(mo.corps||"").replace(/\{loc\}/g,loc.nom||"locataire").replace(/\{bien\}/g,bn.nom).replace(/\{mail\}/g,loc.mail||"");
  const btn=loc.mail?"<button class='btn' style='margin-top:6px' onclick='"+mailAttrDem(bid,loc.mail,"Assurance des risques locatifs — "+bn.nom,corps)+"'>✉️ Envoyer la demande d'attestation (modèle « "+esc(mo.titre)+" »)</button>":"<div style='font-size:12px;color:#b91c1c'>⚠️ Pas d'email renseigné pour ce locataire — complète sa fiche.</div>";
  const comp=loc.comp?" · Compagnie : <b>"+esc(loc.comp)+"</b>":"";
- if(!loc.assur)return "<div class='card' style='background:#fef2f2'><b>🛡️ Assurance locataire : non renseignée</b><div style='font-size:12px'>Aucune date d'attestation pour "+esc(loc.nom||"le locataire")+". Demande le certificat par mail, puis renseigne la date anniversaire dans sa fiche pour activer le rappel annuel.</div>"+btn+"</div>";
+ const inp="<div style='margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center'><label style='margin:0;font-size:11px'>Attestation valable jusqu'au</label><input type='date' id='af_d_"+bid+"' value='"+String(loc.assur||"")+"'><input placeholder='Compagnie' id='af_c_"+bid+"' value='"+esc(loc.comp||"")+"' style='flex:1;min-width:110px'><button class='btn g' style='padding:4px 10px' onclick='assurSave(\""+bid+"\")'>💾 Enregistrer</button></div>";
+ if(!loc.assur)return "<div class='card' style='background:#fef2f2'><b>🛡️ Assurance locataire : non renseignée</b><div style='font-size:12px'>Aucune date d'attestation pour "+esc(loc.nom||"le locataire")+". Demande le certificat par mail (bouton ci-dessous), puis enregistre ici la date de validité pour activer le rappel annuel.</div>"+inp+btn+"</div>";
  const auj=new Date();const a=new Date(loc.assur);
- if(a<auj)return "<div class='card' style='background:#fef2f2'><b>🛡️ Assurance locataire : périmée</b><div style='font-size:12px'>Attestation échue depuis le "+fmtD(loc.assur)+comp+" — réclame le nouveau certificat par mail, puis mets à jour la date dans la fiche.</div>"+btn+"</div>";
+ if(a<auj)return "<div class='card' style='background:#fef2f2'><b>🛡️ Assurance locataire : périmée</b><div style='font-size:12px'>Attestation échue depuis le "+fmtD(loc.assur)+comp+" — réclame le nouveau certificat par mail, puis mets à jour la date ci-dessous.</div>"+inp+btn+"</div>";
  let nd=new Date(auj.getFullYear(),a.getMonth(),a.getDate());if(nd<auj)nd=new Date(auj.getFullYear()+1,a.getMonth(),a.getDate());
  const jours=Math.round((nd-auj)/864e5);
  const iso=nd.getFullYear()+"-"+String(nd.getMonth()+1).padStart(2,"0")+"-"+String(nd.getDate()).padStart(2,"0");
- if(jours>30)return "<div class='card' style='background:#f0fdf4'><b>🛡️ Assurance locataire : à jour</b><div style='font-size:12px'>Échéance le "+fmtD(iso)+" (dans "+jours+" jours)"+comp+".</div></div>";
- return "<div class='card' style='background:#fffbeb'><b>🛡️ Assurance locataire à renouveler</b><div style='font-size:12px'>Échéance "+fmtD(iso)+" (dans "+jours+" jours)"+comp+".</div>"+btn+"</div>";}
+ if(jours>30)return "<div class='card' style='background:#f0fdf4'><b>🛡️ Assurance locataire : à jour</b><div style='font-size:12px'>Échéance le "+fmtD(iso)+" (dans "+jours+" jours)"+comp+".</div>"+inp+"</div>";
+ return "<div class='card' style='background:#fffbeb'><b>🛡️ Assurance locataire à renouveler</b><div style='font-size:12px'>Échéance "+fmtD(iso)+" (dans "+jours+" jours)"+comp+".</div>"+inp+btn+"</div>";}
 function docWord(nom,corps){
  const a=document.createElement("a");
  a.href=URL.createObjectURL(new Blob(["\ufeff<html><head><meta charset='UTF-8'></head><body style='font-family:Calibri,Arial,sans-serif'>"+corps+"</body></html>"],{type:"application/msword"}));
