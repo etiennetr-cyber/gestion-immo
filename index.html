@@ -46,6 +46,23 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 .mback{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:30;display:flex;align-items:center;justify-content:center;padding:16px}
 .mwin{background:#fff;border-radius:16px;max-width:430px;width:100%;max-height:86vh;overflow:auto;padding:18px;box-shadow:0 20px 50px rgba(15,23,42,.4)}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 18px;border-radius:999px;font-size:13px;display:none;z-index:20}
+/* ---- Mode ordi (>=900px) : presentation elargie ; telephone : sobre, icones ---- */
+@media (min-width:900px){
+ main{max-width:1240px;padding:20px 24px}
+ header{padding:14px 24px}header b{font-size:18px}header .who{font-size:12px}
+ .grid{grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}
+ .pastille{min-height:78px;border-radius:16px;transition:transform .12s,box-shadow .12s}
+ .pastille:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(15,23,42,.22)}
+ .card{transition:box-shadow .12s}
+ .card:hover{box-shadow:0 2px 10px rgba(15,23,42,.1)}
+ .mwin{max-width:560px;padding:22px}
+ .accwrap{display:flex;gap:16px;align-items:flex-start}
+ .accwrap>div{flex:1;min-width:0}
+ .accwrap .accR{flex:1.1}
+ .accwrap .eche{position:sticky;top:74px}
+ .doc{max-width:860px}
+}
+@media (max-width:899px){.accwrap>div{width:100%}}
 @media print{header,.ret,.btn{display:none!important}body{background:#fff}}
 </style>
 </head>
@@ -54,7 +71,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.13.5";
+const VERSION="0.13.6";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -80,6 +97,9 @@ const SYNDICS_SEED=[
 ];
 let user=null,view="accueil",bienId=null,pin="";
 const $=h=>document.getElementById("app");
+const DESK=()=>window.matchMedia("(min-width:900px)").matches;
+let __w=window.innerWidth;
+window.addEventListener("resize",function(){if(Math.abs(window.innerWidth-__w)>150){__w=window.innerWidth;if(user)render();}});
 const eur=n=>n.toLocaleString("fr-FR",{style:"currency",currency:"EUR"});
 (async function init(){
  DB=JSON.parse(localStorage.getItem(CLE)||"null")||seed();
@@ -213,6 +233,9 @@ function accueil(){
   <button class="pastille" style="background:#0d9488" onclick="vueAppF()"><span class="ico">🏢</span>Appels fonds${naf?`<small>${naf} à payer</small>`:""}</button>
   <button class="pastille" style="background:#334155" onclick="vueAdmin()"><span class="ico">⚙️</span>Réglages</button></div>
   <div class="card" style="margin-top:12px;font-size:11px;color:var(--gris)">Base : ${DB.recettes.length} loyers · ${DB.depenses.length} dépenses · ${DB.locations.length} baux · 💾 locale (navigateur) · ${DB.edls.length} EDL. Base alimentable en permanence.</div>`;
+ if(DESK()){const Y=new Date().getFullYear();
+  const tbl=`<div class="card"><b>📊 Vue d'ensemble ${Y}</b><table><tr><th>Logement</th><th>Statut</th><th>Loyer CC</th><th>Balance ${Y}</th></tr>${DB.biens.map(b=>{const bal=balance(b.id,Y);return `<tr style="cursor:pointer" onclick="voirBien('${b.id}')"><td><b>${esc(b.nom)}</b></td><td><span class="pill ${b.statut==="Loué"?"ok":b.statut==="Travaux"?"w":"b"}">${esc(b.statut)}</span></td><td>${b.loyer?eur(b.loyer+(b.charges||0)):"—"}</td><td class="${bal.n>=0?"pos":"neg"}">${eur(bal.n)}</td></tr>`}).join("")}</table><div style="font-size:10px;color:var(--gris);margin-top:6px">Clique sur une ligne pour ouvrir la fiche · rendu ordinateur (fenêtre large) ; sur téléphone, affichage sobre par icônes.</div></div>`;
+  return `<div class="accwrap"><div class="accL"><h3>Mes logements</h3><div class="grid">${pb}</div>${lots}${tbl}</div><div class="accR">${eq}</div></div>`;}
  return eq+`<h3>Mes logements</h3><div class="grid">${pb}</div>`+lots;}
 
 function balance(id,an){const r=DB.recettes.filter(x=>x.bien===id&&x.annee===an).reduce((s,x)=>s+x.montant,0);
