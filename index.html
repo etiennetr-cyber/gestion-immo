@@ -71,7 +71,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.13.6";
+const VERSION="0.14.0";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -840,59 +840,108 @@ function vueEDL(bid,type){
  const b=DB.biens.find(x=>x.id===bid);
  const entrant=DB.edls.filter(e=>e.bien===bid&&e.type==="entrant").slice(-1)[0];
  const ref=b.edlRef;
- edl={bien:bid,type,loc:b.loc,date:new Date().toISOString().slice(0,10),
-  pieces:(ref?ref.sections.map(s=>({nom:s.nom,lignes:s.lignes})):PIECES.map(p=>({nom:p,lignes:null}))).map(p=>({nom:p.nom,photos:[],obs:(type==="entrant"&&p.lignes)?p.lignes.join("\n"):"",refObs:p.lignes?{obs:p.lignes.join("\n")}:null,elems:(p.lignes||[]).map(li=>({nom:li,etat:"",manq:false,com:""})),surf:{pl:"",mu:"",so:""},propre:""})),sig:null,sig2:null};
- if(entrant){edl.pieces.forEach(p=>{const q=(entrant.pieces||[]).find(x=>x.nom===p.nom);if(q){p.refObs=q;p.refElems=q.elems||[];p.refPropre=q.propre||"";}});}
+ edl={bien:bid,type,loc:b.loc,date:new Date().toISOString().slice(0,10),phase:"saisie",cert:false,lieu:"Toulon",heure:quartHeure(),nomB:(DB.proprio||""),nomL:(b.loc||""),
+  pieces:(ref?ref.sections.map(s=>({nom:s.nom,lignes:s.lignes})):PIECES.map(p=>({nom:p,lignes:null}))).map(p=>({nom:p.nom,photos:[],obs:(type==="entrant"&&p.lignes)?p.lignes.join("\n"):"",refObs:p.lignes?{obs:p.lignes.join("\n")}:null,elems:(p.lignes||[]).map(li=>({nom:li,etat:"",manq:false,com:"",nb:""})),surf:{pl:"",mu:"",so:""},propre:"",revu:false})),sig:null,sig2:null};
+ if(entrant){edl.pieces.forEach(p=>{const q=(entrant.pieces||[]).find(x=>x.nom===p.nom);if(q){p.refObs=q;p.refElems=q.elems||[];p.refPropre=q.propre||"";p.refSurf=q.surf||{};
+  if(type==="sortant"){p.surf={pl:(q.surf||{}).pl||"",mu:(q.surf||{}).mu||"",so:(q.surf||{}).so||""};p.propre=q.propre||"";
+   (p.elems||[]).forEach(function(el,j){const re=(q.elems||[])[j]||{};el.etat=re.etat||"";el.nb=re.nb||"";});}}});}
  view="edl";render();}
+function quartHeure(){const d=new Date();let hh=d.getHours(),mm=Math.round(d.getMinutes()/15)*15;if(mm===60){mm=0;hh=(hh+1)%24;}return String(hh).padStart(2,"0")+"h"+String(mm).padStart(2,"0");}
 function addPhoto(pi,input){
- const f=input.files[0];if(!f)return;
- const r=new FileReader();
- r.onload=e=>{const img=new Image();img.onload=()=>{
-  const c=document.createElement("canvas"),max=640,s=Math.min(max/img.width,max/img.height,1);
-  c.width=img.width*s;c.height=img.height*s;
-  c.getContext("2d").drawImage(img,0,0,c.width,c.height);
-  edl.pieces[pi].photos.push(c.toDataURL("image/jpeg",.6));
-  render();};img.src=e.target.result;};
- r.readAsDataURL(f);}
+ const fl=[].slice.call(input.files||[]).slice(0,6);if(!fl.length)return;
+ let done=0;
+ fl.forEach(function(f){const r=new FileReader();
+  r.onload=e=>{const img=new Image();img.onload=()=>{
+   const c=document.createElement("canvas"),max=640,s=Math.min(max/img.width,max/img.height,1);
+   c.width=img.width*s;c.height=img.height*s;
+   c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+   edl.pieces[pi].photos.push(c.toDataURL("image/jpeg",.6));
+   done++;if(done===fl.length)render();};img.src=e.target.result;};
+  r.readAsDataURL(f);});
+}
+function isCles(p){return /cl[\u00e9e]/i.test(p.nom||"");}
 function edlStructHtml(p,i){
  const S=["EN","BE","EU","ME"],P=["Bonne","Moyenne","Mauvaise"];
  const opt=(cur,lab)=>"<option value=''>"+lab+"</option>"+S.map(s=>"<option"+(s===cur?" selected":"")+">"+s+"</option>").join("");
  const op=(cur,lab)=>"<option value=''>"+lab+"</option>"+P.map(s=>"<option"+(s===cur?" selected":"")+">"+s+"</option>").join("");
- let h="";
- h+="<div class='kv'><span>Plafond / Murs / Sol</span><span><select onchange=\"edl.pieces["+i+"].surf.pl=this.value\">"+opt((p.surf||{}).pl,"— plafond")+"</select> <select onchange=\"edl.pieces["+i+"].surf.mu=this.value\">"+opt((p.surf||{}).mu,"— murs")+"</select> <select onchange=\"edl.pieces["+i+"].surf.so=this.value\">"+opt((p.surf||{}).so,"— sol")+"</select></span></div>";
- h+="<div class='kv'><span>Propreté"+(edl.type==="sortant"&&p.refPropre?" <small style='color:var(--gris)'>(entrant : "+esc(p.refPropre)+")</small>":"")+"</span><span><select onchange=\"edl.pieces["+i+"].propre=this.value\">"+op(p.propre,"— propreté")+"</select></span></div>";
- (p.elems||[]).forEach(function(el,j){
+ const sor=edl.type==="sortant";let h="";
+ if(!isCles(p)){const rs=p.refSurf||{};
+  h+="<div class='kv'><span>Plafond / Murs / Sol"+(sor&&(rs.pl||rs.mu||rs.so)?" <small style='color:var(--gris)'>(entrant : "+esc(rs.pl||"—")+" · "+esc(rs.mu||"—")+" · "+esc(rs.so||"—")+")</small>":"")+"</span><span><select onchange=\"edl.pieces["+i+"].surf.pl=this.value\">"+opt((p.surf||{}).pl,"— plafond")+"</select> <select onchange=\"edl.pieces["+i+"].surf.mu=this.value\">"+opt((p.surf||{}).mu,"— murs")+"</select> <select onchange=\"edl.pieces["+i+"].surf.so=this.value\">"+opt((p.surf||{}).so,"— sol")+"</select></span></div>";
+  h+="<div class='kv'><span>Propreté"+(sor&&p.refPropre?" <small style='color:var(--gris)'>(entrant : "+esc(p.refPropre)+")</small>":"")+"</span><span><select onchange=\"edl.pieces["+i+"].propre=this.value\">"+op(p.propre,"— propreté")+"</select></span></div>";}
+ (p.elems||[]).forEach(function(el,j){const re=(sor&&p.refElems&&p.refElems[j])||{};
   h+="<div style='border-top:1px dashed var(--bord);padding:4px 0'><b>"+esc(el.nom)+"</b>"
-  +(edl.type==="sortant"&&p.refElems&&p.refElems[j]?" <small style='color:var(--gris)'>(entrant : "+esc(p.refElems[j].etat||"—")+")</small>":"")
+  +(sor?" <small style='color:var(--gris)'>(entrant : "+esc(re.etat||"—")+")</small>":"")
   +" <select onchange=\"edl.pieces["+i+"].elems["+j+"].etat=this.value\">"+opt(el.etat,"— état")+"</select>"
+  +(isCles(p)?" <input placeholder='Nombre' style='width:64px;display:inline-block' value='"+esc(el.nb||"")+"' onchange=\"edl.pieces["+i+"].elems["+j+"].nb=this.value\">":"")
   +" <button class='btn' style='padding:2px 8px"+(el.manq?";background:#dc2626;color:#fff":"")+"' onclick=\"edl.pieces["+i+"].elems["+j+"].manq=!edl.pieces["+i+"].elems["+j+"].manq;render()\">"+(el.manq?"❌ Manquant":"✓ Présent")+"</button>"
   +"<input placeholder='Commentaire…' value='"+String(el.com||"").replace(/'/g,"&#39;")+"' onchange=\"edl.pieces["+i+"].elems["+j+"].com=this.value\"></div>";});
  h+="<button class='btn' style='padding:2px 8px;margin:2px 0' onclick='edlElemAdd("+i+")'>＋ Élément</button>";
+ if(sor)h+=" <button class='btn o' style='padding:2px 8px;margin:2px 0' onclick='edlPieceIdem("+i+")'>⚡ Idem entrant — pièce vérifiée</button>";
  return h;}
 function edlElemAdd(pi){const n=prompt("Nom de l'élément (ex : Placard, Fenêtre, Interphone…) :","");if(!n)return;
- edl.pieces[pi].elems.push({nom:n.trim(),etat:"",manq:false,com:""});render();}
+ edl.pieces[pi].elems.push({nom:n.trim(),etat:"",manq:false,com:"",nb:""});render();}
+function edlPieceIdem(i){const p=edl.pieces[i];const rs=p.refSurf||{};
+ p.surf={pl:rs.pl||"",mu:rs.mu||"",so:rs.so||""};p.propre=p.refPropre||"";
+ (p.elems||[]).forEach(function(el,j){const re=(p.refElems||[])[j]||{};el.etat=re.etat||"";el.nb=re.nb||"";el.manq=false;});
+ p.revu=true;render();toast("Pièce « "+p.nom+" » : identique à l'entrée ✓");}
+function edlToutIdem(){edl.pieces.forEach(function(p){if(edl.type==="sortant"){const rs=p.refSurf||{};p.surf={pl:rs.pl||"",mu:rs.mu||"",so:rs.so||""};p.propre=p.refPropre||"";
+ (p.elems||[]).forEach(function(el,j){const re=(p.refElems||[])[j]||{};el.etat=re.etat||"";el.nb=re.nb||"";});}p.revu=true;});render();toast("Toutes les pièces vérifiées identiques ✓");}
+function edlDiff(p){const ch=[];if(edl.type!=="sortant")return ch;
+ const rs=p.refSurf||{};
+ [["pl","plafond"],["mu","murs"],["so","sol"]].forEach(function(k){if((rs[k[0]]||"")!==((p.surf||{})[k[0]]||""))ch.push(k[1]+" : "+(rs[k[0]]||"—")+" → "+((p.surf||{})[k[0]]||"—"));});
+ if((p.refPropre||"")!==(p.propre||"")&&p.propre)ch.push("propreté : "+(p.refPropre||"—")+" → "+p.propre);
+ (p.elems||[]).forEach(function(el,j){const re=(p.refElems||[])[j]||{};
+  if((re.etat||"")!==(el.etat||""))ch.push(el.nom+" : "+(re.etat||"—")+" → "+(el.etat||"—"));
+  if((re.nb||"")!==(el.nb||""))ch.push(el.nom+" : nombre "+(re.nb||"—")+" → "+(el.nb||"—"));
+  if(el.manq)ch.push(el.nom+" : MANQUANT au départ");
+  if(el.com)ch.push(el.nom+" : "+el.com);});
+ return ch;}
+function edlRelectureHtml(){
+ let h="<div class='card' style='background:#fff7ed;border:2px solid #f59e0b'><b>🔎 Relecture avec le locataire</b><div style='font-size:12px'>Parcours chaque pièce ensemble avant de signer. <b>Orange</b> = à relire / non renseigné, <b>rouge</b> = différence avec l'EDL entrant (à photographier si besoin).</div>"
+ +(edl.type==="sortant"?"<button class='btn o' onclick='edlToutIdem()'>⚡ Tout identique à l'entrée</button>":"")+"</div>";
+ edl.pieces.forEach(function(p,i){
+  const isC=isCles(p);
+  const miss=(edl.type==="sortant")?[]:(p.elems||[]).filter(e=>!e.etat).map(e=>e.nom+" : état non renseigné").concat(!isC&&!((p.surf||{}).pl||(p.surf||{}).mu||(p.surf||{}).so)?["revêtements non renseignés"]:[]).concat(!isC&&!p.propre?["propreté non renseignée"]:[]);
+  const todo=(edl.type==="sortant")?(!p.revu):(miss.length>0);
+  const ch=edlDiff(p);
+  h+="<div class='card' style='"+(todo?"border:2px solid #f59e0b;background:#fffbeb":"")+"'><b>"+p.nom+"</b> "+(todo?"<span class='pill w'>⚠ à relire</span>":"<span class='pill ok'>✓ vérifié</span>")
+  +(ch.length?"<div style='margin-top:4px'>"+ch.map(function(c){return "<div style='font-size:12px;color:#b91c1c'>● "+esc(c)+"</div>";}).join("")+"</div>":"")
+  +(miss.length?"<div style='margin-top:4px'>"+miss.map(function(c){return "<div style='font-size:12px;color:#c2410c'>● "+esc(c)+"</div>";}).join("")+"</div>":"")
+  +(edl.type==="sortant"?"<button class='btn' style='padding:2px 8px' onclick='edlPieceIdem("+i+")'>✓ Identique à l'entrée</button>":"")
+  +" <button class='btn gr' style='padding:2px 8px' onclick=\"edl.pieces["+i+"].revu=true;render()\">✓ Vérifié</button></div>";});
+ return h;}
 function edlHtml(){
  const b=DB.biens.find(x=>x.id===edl.bien);
- return `<button class="ret" onclick="go('bien')">← ${b.nom}</button>
+ const phB=(n,l)=>"<button class='btn' style='padding:4px 10px"+(edl.phase===n?";background:#1e293b":"")+"' onclick=\"edl.phase='"+n+"';render()\">"+l+"</button>";
+ let h=`<button class="ret" onclick="go('bien')">← ${b.nom}</button>
  <div class="card"><b>État des lieux ${edl.type==="entrant"?"ENTRANT":"SORTANT"}</b> — ${b.nom}
   <div style="font-size:12px;color:var(--gris)">Locataire : ${edl.loc||"—"} · ${fmtD(edl.date)} · opérateur : ${user.nom}</div>
-  ${edl.type==="sortant"?`<div style="font-size:11px;color:var(--orange);margin-top:4px">Comparé automatiquement à l'EDL entrant (côte à côte).</div>`:""}</div>
- ${edl.pieces.map((p,i)=>`<div class="card"><b>${p.nom}</b>
+  ${edl.type==="sortant"?`<div style="font-size:11px;color:var(--orange);margin-top:4px">Pré-rempli à l'identique de l'EDL entrant : ne change que les différences, puis relis avec le locataire.</div>`:""}
+  <div style="margin-top:6px">${phB("saisie","1️⃣ Pièces")} ${phB("relecture","2️⃣ Relecture")} ${phB("sig","3️⃣ Signatures")}</div></div>`;
+ if(edl.phase==="saisie"){
+  h+=edl.pieces.map((p,i)=>`<div class="card"><b>${p.nom}${isCles(p)?" <small style='color:var(--gris)'>(types de clés · nombre)</small>":""}</b>
    ${edlStructHtml(p,i)}
   <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0">
-  ${p.photos.map(ph=>`<img class="ph" src="${ph}">`).join("")||"<div style='font-size:11px;color:#94a3b8;grid-column:span 3'>Aucune photo</div>"}</div>
-  <label class="btn gr" style="cursor:pointer">📷 Photo<input type="file" accept="image/*" capture="environment" style="display:none" onchange="addPhoto(${i},this)"></label>
-  <input placeholder="Observations de la pièce…" value="${p.obs.replace(/"/g,"&quot;")}" onchange="edl.pieces[${i}].obs=this.value"></div>`).join("")}
- <div class="card"><b>Signatures — précédées de la mention « Certifié exact »</b>
-  <label>Bailleur</label>
+  ${p.photos.map(ph2=>`<img class="ph" src="${ph2}">`).join("")||"<div style='font-size:11px;color:#94a3b8;grid-column:span 3'>Aucune photo</div>"}</div>
+  <label class="btn gr" style="cursor:pointer">📷 + Photo<input type="file" accept="image/*" capture="environment" multiple style="display:none" onchange="addPhoto(${i},this)"></label>
+  <input placeholder="Observations / remarques de la pièce…" value="${p.obs.replace(/"/g,"&quot;")}" onchange="edl.pieces[${i}].obs=this.value"></div>`).join("");
+  h+=`<button class="btn g grand" onclick="edl.phase='relecture';render()">🔎 Passer à la relecture →</button>`;}
+ else if(edl.phase==="relecture"){
+  h+=edlRelectureHtml()+`<button class="btn g grand" onclick="edl.phase='sig';render()">✍️ Passer aux signatures →</button>
+  <button class="btn grand" onclick="edl.phase='saisie';render()">← Retour aux pièces</button>`;}
+ else{
+  h+=`<div class="card"><b>✍️ Mentions et signatures</b>
+  <label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:400;font-size:13px"><input type="checkbox" style="width:20px;height:20px" ${edl.cert?"checked":""} onchange="edl.cert=this.checked"> Certifié exact à <input style="width:110px" value="${esc(edl.lieu||"Toulon")}" onchange="edl.lieu=this.value">, le ${fmtD(edl.date)} à <input style="width:70px" value="${esc(edl.heure||"")}" onchange="edl.heure=this.value"></label>
+  <label>Bailleur — nom et prénom (modifiable)</label><input value="${esc(edl.nomB||"")}" onchange="edl.nomB=this.value">
   <canvas id="sc2" width="300" height="120" style="width:100%;border:2px dashed #94a3b8;border-radius:10px;background:#fff;touch-action:none"></canvas>
-  <label>Locataire</label>
+  <label>Locataire — nom et prénom (modifiable)</label><input value="${esc(edl.nomL||"")}" onchange="edl.nomL=this.value">
   <canvas id="sc" width="300" height="120" style="width:100%;border:2px dashed #94a3b8;border-radius:10px;background:#fff;touch-action:none"></canvas>
-  <button class="btn gr" onclick="initSig()">↺ Effacer</button>
-  <button class="btn" onclick="edl.sig=document.getElementById('sc').toDataURL('image/png');edl.sig2=document.getElementById('sc2').toDataURL('image/png');render()">✅ Capturer les signatures</button>
-  ${edl.sig?`<div style="margin-top:6px"><img src="${edl.sig}" style="height:60px;border:1px solid var(--bord);border-radius:8px;background:#fff">
-  <span class="pill ok">Signé, horodaté ${new Date().toLocaleString("fr-FR")}</span></div>`:"<span class='pill w'>En attente de signature</span>"}</div>
- <button class="btn g grand" onclick="valideEDL()">✅ Terminer et générer le document</button>`;}
+  <button class="btn gr" onclick="edlSigClear()">↺ Effacer</button>
+  <button class="btn" onclick="edlSigCapture()">✅ Capturer les deux signatures</button>
+  ${edl.sig&&edl.sig2?`<div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap"><img src="${edl.sig2}" style="height:60px;border:1px solid var(--bord);border-radius:8px;background:#fff"><img src="${edl.sig}" style="height:60px;border:1px solid var(--bord);border-radius:8px;background:#fff"><span class="pill ok">Signées ${edl.sigT||""}</span></div>`:"<div style='margin-top:6px'><span class='pill w'>Signatures à capturer (bailleur + locataire)</span></div>"}</div>
+  <button class="btn g grand" onclick="valideEDL()">✅ Terminer et générer le document</button>
+  <button class="btn grand" onclick="edl.phase='relecture';render()">← Retour à la relecture</button>`;}
+ return h;}
 function edlRefHtml(){
  const b=DB.biens.find(x=>x.id===bienId),r=b.edlRef;
  let h=`<button class="ret" onclick="go('bien')">← ${b.nom}</button>
@@ -923,14 +972,21 @@ function saveRefTxt(){
  save();view="edlref";render();}
 function initSig(){["sc","sc2"].forEach(function(cid){bindSig(document.getElementById(cid));});}
 function bindSig(c){if(!c)return;const x=c.getContext("2d");x.clearRect(0,0,c.width,c.height);
- x.lineWidth=2;x.lineCap="round";x.strokeStyle="#1e293b";let on=false;
+ const keep=(window.__sigKeep||{})[c.id];
+ if(keep){const img=new Image();img.onload=function(){x.drawImage(img,0,0);};img.src=keep;}
+ x.lineWidth=2;x.lineCap="round";x.strokeStyle="#1e293b";let on=false;c.__dirty=false;
  const pos=e=>{const r=c.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
- c.onpointerdown=e=>{on=true;const[x0,y0]=pos(e);x.beginPath();x.moveTo(x0,y0)};
+ c.onpointerdown=e=>{on=true;c.__dirty=true;const[x0,y0]=pos(e);x.beginPath();x.moveTo(x0,y0)};
  c.onpointermove=e=>{if(!on)return;const[x0,y0]=pos(e);x.lineTo(x0,y0);x.stroke()};
  c.onpointerup=c.onpointerleave=()=>on=false;}
+function edlSigCapture(){const c=document.getElementById("sc"),c2=document.getElementById("sc2");if(!c||!c2){toast("Canvas de signature introuvable");return;}
+ edl.sig=c.toDataURL("image/png");edl.sig2=c2.toDataURL("image/png");edl.sigT=new Date().toLocaleString("fr-FR");
+ window.__sigKeep=null;render();toast("Signatures capturées ✓ (bailleur + locataire)");}
+function edlSigClear(){window.__sigKeep=null;edl.sig=null;edl.sig2=null;initSig();render();}
 function valideEDL(){
- if((!edl.sig||!edl.sig2)&&!confirm("Enregistrer sans les deux signatures (bailleur + locataire) ?"))return;
- edl.horodatage=new Date().toISOString();edl.pieces=edl.pieces.filter(p=>p.photos.length||p.obs||(p.elems||[]).some(e=>e.etat||e.manq||e.com)||((p.surf||{}).pl||(p.surf||{}).mu||(p.surf||{}).so)||p.propre);
+ if(!edl.cert){toast("⚠️ Coche d'abord « Certifié exact… »");return;}
+ if(!edl.sig||!edl.sig2){toast("⚠️ Capturer les deux signatures (bailleur + locataire)");return;}
+ edl.horodatage=new Date().toISOString();edl.pieces=edl.pieces.filter(p=>p.photos.length||p.obs||(p.elems||[]).some(e=>e.etat||e.manq||e.com||e.nb)||((p.surf||{}).pl||(p.surf||{}).mu||(p.surf||{}).so)||p.propre);
  DB.edls.push(edl);save();if(localStorage.getItem("dbx_token"))edlDbxUpload(edl);
  view="edldoc";render();}
 function edlDocHtml(){
@@ -946,7 +1002,7 @@ Date : ${fmtD(e.date)} — ${new Date(e.horodatage).toLocaleString("fr-FR")}
 Constaté en présence des parties, pièce par pièce, avec photographies annexées.</div>
  ${e.pieces.map(p=>`<div class="card"><b>${p.nom}</b><div class="kv"><span>Observations</span><span style="font-weight:400">${p.obs||"—"}</span></div>
  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${p.photos.map(ph=>`<img class="ph" src="${ph}">`).join("")}</div></div>`).join("")}
- ${e.sig?`<div class="card"><b>Signature du locataire</b><div style="font-size:11px;color:var(--gris)">Horodatée ${new Date(e.horodatage).toLocaleString("fr-FR")}</div><img src="${e.sig}" style="height:90px;background:#fff;border:1px solid var(--bord);border-radius:8px"></div>`:""}
+ ${(e.sig||e.sig2)?`<div class="card"><b>Signatures</b><div style="font-size:11px;color:var(--gris)">Horodatées ${new Date(e.horodatage).toLocaleString("fr-FR")}</div><div style="display:flex;gap:8px;flex-wrap:wrap">${e.sig2?`<div style="text-align:center"><small>Bailleur</small><br><img src="${e.sig2}" style="height:90px;background:#fff;border:1px solid var(--bord);border-radius:8px"></div>`:""}${e.sig?`<div style="text-align:center"><small>Locataire</small><br><img src="${e.sig}" style="height:90px;background:#fff;border:1px solid var(--bord);border-radius:8px"></div>`:""}</div></div>`:""}
  <button class="btn grand" onclick="docWordEDL()">📄 Word (photos et signature incluses)</button>
  <button class="btn grand" onclick="edlDbxUpload(edl)">☁️ Enregistrer dans Dropbox</button>
  <button class="btn grand" onclick="window.print()">🖨️ Imprimer / Enregistrer en PDF</button></div>`;}
@@ -1176,20 +1232,30 @@ function docWordQuit(){
  const corps="<h3>Quittance de loyer — "+q.mois+"</h3><p>Je soussigné, "+(DB.proprio||"le bailleur")+", propriétaire du logement situé "+(b.adresse||b.nom)+" ("+b.nom+"),<br>déclare avoir reçu de "+(q.loc||"—")+" la somme de <b>"+eur(q.montant)+"</b> (montant total"+(det?" : "+det:"")+"),<br>au titre du loyer et des charges du mois de "+q.mois+", et lui en donne quittance,<br>sous réserve de tous mes droits.</p><p>Quittance établie le "+new Date().toLocaleDateString("fr-FR")+".</p>";
  docWord(nomF,corps);}
 function edlCorps(e){const b=DB.biens.find(x=>x.id===e.bien)||{};
- let h="<h3>État des lieux "+e.type+" — "+b.nom+"</h3><p><b>Adresse :</b> "+(b.adresse||"—")+"<br><b>Locataire :</b> "+(e.loc||"—")+"<br><b>Bailleur :</b> "+(DB.proprio||"—")+"<br><b>Date :</b> "+fmtD(e.date)+" — "+new Date((e.horodatage||e.date)).toLocaleString("fr-FR")+"</p>";
+ let h="<h3>État des lieux "+e.type+" — "+b.nom+"</h3><p><b>Adresse :</b> "+(b.adresse||"—")+"<br><b>Locataire :</b> "+esc(e.nomL||e.loc||"—")+"<br><b>Bailleur :</b> "+esc(e.nomB||DB.proprio||"—")+"<br><b>Date :</b> "+fmtD(e.date)+(e.heure?" à "+esc(e.heure):"")+"</p>";
  h+="<p style='font-size:11px'>État des lieux contradictoire établi conformément à l'article 3 de la loi n°89-462 du 6 juillet 1989, à annexer au contrat de location. Échelle des états : EN (état neuf), BE (bon état), EU (état d'usage), ME (mauvais état). En cas de désaccord, chaque partie peut compléter le document dans un délai de 7 jours.</p>";
+ const sor=e.type==="sortant";
  (e.pieces||[]).forEach(function(p){
-  h+="<h4>"+p.nom+"</h4>";
-  if(p.surf&&(p.surf.pl||p.surf.mu||p.surf.so))h+="<p><b>Surfaces :</b> plafond "+(p.surf.pl||"—")+" · murs "+(p.surf.mu||"—")+" · sol "+(p.surf.so||"—")+(p.propre?" · <b>propreté : "+p.propre+"</b>":"")+"</p>";
-  const els=(p.elems||[]).filter(function(el){return el.etat||el.com||el.manq;});
-  if(els.length){h+="<table border='1' cellspacing='0' cellpadding='4' style='border-collapse:collapse;font-size:11px'><tr><th>Élément</th><th>État</th>"+(e.type==="sortant"?"<th>À l'entrée</th>":"")+"<th>Présence</th><th>Commentaire</th></tr>";
-   els.forEach(function(el){const ref=(e.type==="sortant")?(((p.refElems||[])[(p.elems||[]).indexOf(el)]||{}).etat||"—"):"";
-    h+="<tr><td>"+el.nom+"</td><td>"+(el.etat||"—")+"</td>"+(e.type==="sortant"?"<td>"+ref+"</td>":"")+"<td>"+(el.manq?"MANQUANT":"présent")+"</td><td>"+(el.com||"")+"</td></tr>";});
+  h+="<h4>"+esc(p.nom)+"</h4>";
+  const isC=isCles(p);
+  if(sor){const rs=p.refSurf||{};
+   h+="<table border='1' cellspacing='0' cellpadding='4' style='border-collapse:collapse;font-size:11px'><tr><th>Point contrôlé</th><th>À l'entrée</th><th>Au départ</th><th>Observations</th></tr>";
+   const row=function(lab,ref,out,com){const diff=(String(ref||"")!==String(out||""));
+    h+="<tr><td>"+lab+"</td><td>"+(ref||"—")+"</td><td style='color:"+(diff?"#dc2626":"inherit")+"'>"+(out||"—")+(diff?" <b>(CHANGÉ)</b>":" (identique)")+"</td><td>"+(com||"")+"</td></tr>";};
+   if(!isC){row("Plafond",rs.pl,(p.surf||{}).pl,"");row("Murs (peinture…)",rs.mu,(p.surf||{}).mu,"");row("Sol",rs.so,(p.surf||{}).so,"");row("Propreté",p.refPropre,p.propre,"");}
+   (p.elems||[]).forEach(function(el,j){const re=(p.refElems||[])[j]||{};
+    row(esc(el.nom)+(isC?" (clés)":""),re.etat,el.etat,((re.nb||"")!==(el.nb||"")&&isC)?"nombre : "+(re.nb||"—")+" → <b>"+(el.nb||"—")+"</b>":""+(el.manq?"<b style='color:#dc2626'>MANQUANT au départ</b>":"")+(el.com?" "+esc(el.com):""));});
    h+="</table>";}
-  h+="<p>"+(p.obs||"")+"</p>"+(p.photos||[]).map(function(x){return "<img src='"+x+"' style='max-width:300px'>";}).join("");});
- if(e.type==="sortant")h+="<p style='font-size:11px'>Le locataire sortant est informé que les dégradations ou défauts d'entretien constatés peuvent relever de sa responsabilité après comparaison avec l'état des lieux d'entrée, et que les indemnités correspondantes peuvent être imputées sur le dépôt de garantie (loyers, charges et réparations locatives déduits le cas échéant).</p>";
- h+="<p>Fait à "+((b.adresse||"—").split(",").pop()||"—")+", le "+fmtD(e.date)+", en deux exemplaires, chaque partie reconnaissant le présent état des lieux exact et recevant un exemplaire (transmission par e-mail au format PDF ou par courrier sur demande).</p>";
- h+="<table style='width:100%'><tr><td style='width:50%;vertical-align:top'><b>Le bailleur</b><br><small>Signature précédée de la mention « Certifié exact »</small><br>"+(e.sig2?"<img src='"+e.sig2+"' style='max-width:200px'>":"")+"</td><td style='vertical-align:top'><b>Le locataire</b><br><small>Signature précédée de la mention « Certifié exact »</small><br>"+(e.sig?"<img src='"+e.sig+"' style='max-width:200px'>":"")+"</td></tr></table>";
+  else{
+   if(!isC&&p.surf&&(p.surf.pl||p.surf.mu||p.surf.so))h+="<p><b>Revêtements :</b> plafond "+(p.surf.pl||"—")+" · murs "+(p.surf.mu||"—")+" · sol "+(p.surf.so||"—")+(p.propre?" · <b>propreté : "+p.propre+"</b>":"")+"</p>";
+   const els=(p.elems||[]).filter(function(el){return el.etat||el.com||el.manq||el.nb;});
+   if(els.length){h+="<table border='1' cellspacing='0' cellpadding='4' style='border-collapse:collapse;font-size:11px'><tr><th>Élément</th><th>État</th><th>Nombre</th><th>Présence</th><th>Commentaire</th></tr>";
+    els.forEach(function(el){h+="<tr><td>"+esc(el.nom)+"</td><td>"+(el.etat||"—")+"</td><td>"+esc(el.nb||"—")+"</td><td>"+(el.manq?"<b style='color:#dc2626'>MANQUANT</b>":"présent")+"</td><td>"+esc(el.com||"")+"</td></tr>";});
+    h+="</table>";}}
+  h+="<p>"+esc(p.obs||"")+"</p>"+(p.photos||[]).map(function(x){return "<img src='"+x+"' style='max-width:300px'>";}).join("");});
+ if(sor)h+="<p style='font-size:11px'>Le locataire sortant est informé que les dégradations ou défauts d'entretien constatés peuvent relever de sa responsabilité après comparaison avec l'état des lieux d'entrée, et que les indemnités correspondantes peuvent être imputées sur le dépôt de garantie (loyers, charges et réparations locatives déduits le cas échéant).</p>";
+ h+="<p>Fait à "+esc(e.lieu||((b.adresse||"—").split(",").pop()||"—"))+", le "+fmtD(e.date)+(e.heure?" à "+esc(e.heure):"")+", en deux exemplaires, chaque partie reconnaissant le présent état des lieux exact et recevant un exemplaire (transmission par e-mail au format PDF ou par courrier sur demande).</p>";
+ h+="<table style='width:100%'><tr><td style='width:50%;vertical-align:top'><b>"+esc(e.nomB||DB.proprio||"Le bailleur")+"</b><br><small>Signature précédée de la mention « Certifié exact"+(e.lieu?" à "+esc(e.lieu):"")+", le "+fmtD(e.date)+(e.heure?" à "+esc(e.heure):"")+" »</small><br>"+(e.sig2?"<img src='"+e.sig2+"' style='max-width:200px'>":"")+"</td><td style='vertical-align:top'><b>"+esc(e.nomL||e.loc||"Le locataire")+"</b><br><small>Signature précédée de la mention « Certifié exact"+(e.lieu?" à "+esc(e.lieu):"")+", le "+fmtD(e.date)+(e.heure?" à "+esc(e.heure):"")+" »</small><br>"+(e.sig?"<img src='"+e.sig+"' style='max-width:200px'>":"")+"</td></tr></table>";
  return {nom:"EDL_"+e.type+"_"+(b.nom||"logement")+"_"+(e.date||""),corps:h};}
 function docWordEDL(){const d=edlCorps(edl);docWord(d.nom,d.corps);}
 async function edlDbxUpload(e){if(!dbxTok()){toast("\u26A0\uFE0F Dropbox non configur\u00E9 (R\u00E9glages)");return;}
@@ -1284,6 +1350,7 @@ function render(){
  else if(view==="edlrefedit")h+=edlRefEditHtml();
  else if(view==="appf")h+=appFHtml();
  else if(view==="admin")h+=adminHtml();
+ if(view==="edl"){["sc","sc2"].forEach(function(cid){const c=document.getElementById(cid);if(c&&c.__dirty){window.__sigKeep=window.__sigKeep||{};window.__sigKeep[cid]=c.toDataURL("image/png");}});}
  h+=`</main>`;$().innerHTML=h;
  if(view==="edl"&&document.getElementById("sc"))initSig();}
 </script>
