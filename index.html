@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Couche Cozy (double mode) ---- */
-const VERSION="0.11.5";
+const VERSION="0.12.0";
 const TOKEN_INJ="{{.Token}}";
 const INJ=!TOKEN_INJ.startsWith("{{");
 let OA=null;try{OA=JSON.parse(localStorage.getItem("immo_oauth")||"null");}catch(e){}
@@ -142,7 +142,7 @@ function save(){
  try{seedModeles();localStorage.setItem(CLE,JSON.stringify(DB));}catch(e){}
  toast("Enregistré ✓");
  if(COZY)planSync();
- if(DB.kd&&DB.kd.auto&&localStorage.getItem("kd_token")){clearTimeout(window.__kdT);window.__kdT=setTimeout(kdPush,5000);}}
+ if(DB.dbx&&DB.dbx.auto&&localStorage.getItem("dbx_token")){clearTimeout(window.__dbxT);window.__dbxT=setTimeout(dbxPush,5000);}}
 function toast(m){const t=document.getElementById("toast");t.textContent=m;t.style.display="block";setTimeout(()=>t.style.display="none",2200);}
 function fmtD(s){return new Date(s).toLocaleDateString("fr-FR");}
 
@@ -466,54 +466,31 @@ function impSave(bid){const v=id=>{const e=document.getElementById(id);return e?
  else toast("Document enregistré ✓");
  impPh=null;impNom="";save();closeModal();render();}
 function delDoc(bid,did){if(!confirm("Supprimer ce document de la base ? (l\u2019original sur ton ordinateur n\u2019est pas touché)"))return;DB.docs=(DB.docs||[]).filter(d=>d.id!==did);save();importModal(bid);}
-function kdTok(){return (localStorage.getItem("kd_token")||"").replace(/[^\x21-\x7E]/g,"").trim();}
-function kdSetTok(v){v=(v||"").replace(/[^\x21-\x7E]/g,"").trim();v?localStorage.setItem("kd_token",v):localStorage.removeItem("kd_token");}
-function kdCfg(){if(!DB.kd)DB.kd={did:"",dnom:"GestionImmo",auto:false};return DB.kd;}
-async function kdApi(path,opt){opt=opt||{};const h=Object.assign({Authorization:"Bearer "+kdTok()},opt.headers||{});
- const r=await fetch("https://api.infomaniak.com"+path,Object.assign({},opt,{headers:h}));
- const j=await r.json().catch(()=>null);
- if(!r.ok)throw new Error("HTTP "+r.status+((j&&j.message&&j.message.description)?" — "+j.message.description:""));
- if(j&&j.result==="error")throw new Error((j.message&&j.message.description)||JSON.stringify(j).slice(0,140));
- return j?(j.data!==undefined?j.data:j):null;}
-async function kdTest(){const tk=document.getElementById("kd_tok");if(tk&&tk.value.trim())kdSetTok(tk.value.trim());
- if(!kdTok()){toast("⚠️ Colle d\'abord le jeton d\'accès");return;}
- const cfg=kdCfg();const di=document.getElementById("kd_did");if(di&&di.value.trim()){cfg.did=di.value.trim();save();}
- try{const p=await kdApi("/profile");toast("✅ Jeton valide — "+((p&&(p.display_name||p.login))||"compte OK"));}catch(e){toast("⚠️ Jeton : "+e.message);return;}
- if(!cfg.did){toast("⚠️ Renseigne l\'ID du kDrive");return;}
- try{await kdApi("/3/drive/"+cfg.did+"/files/1");toast("✅ kDrive connecté — sauvegarde cloud prête");render();}catch(e){toast("⚠️ kDrive : "+e.message);}}
-async function kdDir(create){const cfg=kdCfg();
- const ls=await kdApi("/3/drive/"+cfg.did+"/files/1/files?type[]=dir");
- const arr=Array.isArray(ls)?ls:((ls&&ls.data)||[]);
- const hit=arr.find(f=>f.name===cfg.dnom);if(hit)return hit.id;
- if(!create)return null;
- const d=await kdApi("/3/drive/"+cfg.did+"/files/1/directory",{method:"POST",body:JSON.stringify({name:cfg.dnom})});
- const dd=(d&&d.data)?d.data:d;return dd?dd.id:null;}
-async function kdPush(){const cfg=kdCfg();if(!kdTok()||!cfg.did){toast("⚠️ kDrive non configuré (Réglages)");return;}
- try{const dirId=await kdDir(true);if(!dirId)throw new Error("dossier non créé");
-  const nom="base-gestion-immo.json";
-  let ls=null;try{ls=await kdApi("/3/drive/"+cfg.did+"/files/"+dirId+"/files?type[]=file");}catch(e){}
-  const arr=Array.isArray(ls)?ls:((ls&&ls.data)||[]);
-  const old=arr.find(f=>f.name===nom);
-  if(old)await kdApi("/2/drive/"+cfg.did+"/files/"+old.id,{method:"DELETE"});
-  const corps=JSON.stringify(Object.assign({},DB,{_kd_sync:new Date().toISOString()}));
-  const u=await fetch("https://api.infomaniak.com/3/drive/"+cfg.did+"/upload?directory_id="+dirId+"&file_name="+encodeURIComponent(nom)+"&total_size="+corps.length,{method:"POST",headers:{Authorization:"Bearer "+kdTok(),"Content-Type":"application/octet-stream"},body:corps});
-  const j=await u.json().catch(()=>null);
-  if(!u.ok||(j&&j.result==="error"))throw new Error((j&&j.message&&j.message.description)||("HTTP "+u.status));
-  localStorage.setItem("kd_last",new Date().toISOString());render();toast("☁️ Base envoyée sur kDrive ✓");
- }catch(e){toast("⚠️ Envoi kDrive : "+e.message);}}
-async function kdPull(){const cfg=kdCfg();if(!kdTok()||!cfg.did){toast("⚠️ kDrive non configuré (Réglages)");return;}
- try{const dirId=await kdDir(false);
-  if(!dirId){toast("⚠️ Aucun dossier « "+cfg.dnom+" » sur kDrive — envoie d\'abord la base");return;}
-  const ls=await kdApi("/3/drive/"+cfg.did+"/files/"+dirId+"/files?type[]=file");
-  const arr=Array.isArray(ls)?ls:((ls&&ls.data)||[]);
-  const f=arr.find(x=>x.name==="base-gestion-immo.json");
-  if(!f){toast("⚠️ base-gestion-immo.json introuvable dans le dossier");return;}
-  const rr=await fetch("https://api.infomaniak.com/2/drive/"+cfg.did+"/files/"+f.id+"/download",{headers:{Authorization:"Bearer "+kdTok()}});
-  const d=JSON.parse(await rr.text());
+function dbxTok(){return (localStorage.getItem("dbx_token")||"").replace(/[^\x21-\x7E]/g,"").trim();}
+function dbxSetTok(v){v=(v||"").replace(/[^\x21-\x7E]/g,"").trim();v?localStorage.setItem("dbx_token",v):localStorage.removeItem("dbx_token");}
+function dbxCfg(){if(!DB.dbx)DB.dbx={dnom:"GestionImmo",auto:false};return DB.dbx;}
+function dbxPath(nom){const d=String(dbxCfg().dnom||"GestionImmo").trim();return "/"+d.replace(/\/+$/,"").replace(/^\+/, "")+"/"+nom;}
+async function dbxTest(){const tk=document.getElementById("dbx_tok");if(tk&&tk.value.trim())dbxSetTok(tk.value.trim());
+ if(!dbxTok()){toast("⚠️ Colle d'abord le jeton d'accès");return;}
+ try{const r=await fetch("https://api.dropboxapi.com/2/users/get_current_account",{method:"POST",headers:{Authorization:"Bearer "+dbxTok(),"Content-Type":"application/json"},body:"{}"});
+  const t=await r.text();if(!r.ok)throw new Error("HTTP "+r.status+" — "+t.slice(0,120));
+  let j=null;try{j=JSON.parse(t);}catch(e){}
+  toast("✅ Jeton valide — "+((j&&j.name&&j.name.display_name)||j.email||"compte OK"));render();}catch(e){toast("⚠️ Jeton : "+e.message);}}
+async function dbxPush(){if(!dbxTok()){toast("⚠️ Dropbox non configuré (Réglages)");return;}
+ try{const corps=JSON.stringify(Object.assign({},DB,{_dbx_sync:new Date().toISOString()}));
+  const r=await fetch("https://content.dropboxapi.com/2/files/upload",{method:"POST",headers:{Authorization:"Bearer "+dbxTok(),"Content-Type":"application/octet-stream","Dropbox-API-Arg":JSON.stringify({path:dbxPath("base-gestion-immo.json"),mode:"overwrite",mute:false})},body:corps});
+  const t=await r.text();if(!r.ok)throw new Error("HTTP "+r.status+" — "+t.slice(0,140));
+  localStorage.setItem("dbx_last",new Date().toISOString());render();toast("☁️ Base envoyée sur Dropbox ✓");
+ }catch(e){toast("⚠️ Envoi Dropbox : "+e.message);}}
+async function dbxPull(){if(!dbxTok()){toast("⚠️ Dropbox non configuré (Réglages)");return;}
+ try{const r=await fetch("https://content.dropboxapi.com/2/files/download",{method:"POST",headers:{Authorization:"Bearer "+dbxTok(),"Dropbox-API-Arg":JSON.stringify({path:dbxPath("base-gestion-immo.json")})}});
+  const t=await r.text();if(r.status===409){toast("⚠️ base-gestion-immo.json introuvable — envoie d'abord la base");return;}
+  if(!r.ok)throw new Error("HTTP "+r.status+" — "+t.slice(0,140));
+  const d=JSON.parse(t);
   if(!d.biens||!d.recettes){toast("⚠️ Fichier invalide");return;}
-  if(!confirm("Remplacer la base locale par la version kDrive ("+d.biens.length+" biens) ?"))return;
-  const kd=DB.kd;DB=Object.assign({},d);if(kd)DB.kd=kd;save();render();toast("⬇️ Base récupérée depuis kDrive ✓");
- }catch(e){toast("⚠️ Récup kDrive : "+e.message);}}
+  if(!confirm("Remplacer la base locale par la version Dropbox ("+d.biens.length+" biens) ?"))return;
+  const cf=DB.dbx;DB=Object.assign({},d);if(cf)DB.dbx=cf;save();render();toast("⬇️ Base récupérée depuis Dropbox ✓");
+ }catch(e){toast("⚠️ Récup Dropbox : "+e.message);}}
 let RELOPEN={};
 function relTog(bid,cm){RELOPEN[bid+"|"+cm]=!RELOPEN[bid+"|"+cm];render();}
 function relHtml(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return"";
@@ -823,16 +800,15 @@ function adminHtml(){
   ${DB.users.map((u,i)=>`<div class="kv"><span>${u.nom} (${u.appareil})</span><span><input style="width:80px;margin:0" value="${u.pin}" onchange="DB.users[${i}].pin=this.value;save()"></span></div>`).join("")}
   <button class="btn" onclick="const n=prompt('Nom ?');if(n){DB.users.push({nom:n,pin:'1111',appareil:'—'});save();render()}">+ Utilisateur</button></div>
  <div class="card"><b>✉️ Modèles de mail</b>${modelesHtml()}<div style="font-size:11px;color:var(--gris);margin-top:6px">Placeholders : {loc} (nom du locataire), {bien} (logement). Stockés dans la base, exportables en JSON.</div></div>
- <div class="card"><b>☁️ Synchro kDrive (Infomaniak)</b>
- <div style="font-size:11px;color:var(--gris)">Jeton : manager.infomaniak.com → Mon compte → Jetons d\'API (scopes « drive »). ID du kDrive : visible dans l\'URL ksuite …/drive/{ID}/…</div>
- <label>Jeton d\'accès</label><input type="password" id="kd_tok" value="${esc(kdTok())}" onchange="kdSetTok(this.value)">
- <label>ID du kDrive</label><input id="kd_did" value="${esc(kdCfg().did)}" onchange="kdCfg().did=this.value;save()">
- <label>Dossier kDrive</label><input id="kd_dnom" value="${esc(kdCfg().dnom)}" onchange="kdCfg().dnom=this.value;save()">
- <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" style="width:auto;margin:0" ${kdCfg().auto?"checked":""} onchange="kdCfg().auto=this.checked;save()"> Envoi automatique (5 s après chaque modification)</label>
- <button class="btn" onclick="kdTest()">✅ Tester la connexion</button>
- <button class="btn g" onclick="kdPush()">☁️ Envoyer la base</button>
- <button class="btn" onclick="kdPull()">⬇️ Récupérer la base</button>
- <div style="font-size:11px;color:var(--gris);margin-top:4px">${localStorage.getItem("kd_last")?"Dernière synchro : "+new Date(localStorage.getItem("kd_last")).toLocaleString("fr-FR"):"Jamais synchronisé"}</div></div>
+  <div class="card"><b>☁️ Synchro Dropbox</b>
+ <div style="font-size:11px;color:var(--gris)">Jeton : dropbox.com/developers/apps → Create app (Scoped access · App folder) → Permissions « files.content.write / files.content.read » → Generate access token. L'app crée elle-même le dossier et le fichier base-gestion-immo.json.</div>
+ <label>Jeton d'accès</label><input type="password" id="dbx_tok" value="${esc(dbxTok())}" onchange="dbxSetTok(this.value)">
+ <label>Dossier Dropbox</label><input id="dbx_dnom" value="${esc(dbxCfg().dnom)}" onchange="dbxCfg().dnom=this.value;save()">
+ <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" style="width:auto;margin:0" ${dbxCfg().auto?"checked":""} onchange="dbxCfg().auto=this.checked;save()"> Envoi automatique (5 s après chaque modification)</label>
+ <button class="btn" onclick="dbxTest()">✅ Tester la connexion</button>
+ <button class="btn g" onclick="dbxPush()">☁️ Envoyer la base</button>
+ <button class="btn" onclick="dbxPull()">⬇️ Récupérer la base</button>
+ <div style="font-size:11px;color:var(--gris);margin-top:4px">${localStorage.getItem("dbx_last")?"Dernière synchro : "+new Date(localStorage.getItem("dbx_last")).toLocaleString("fr-FR"):"Jamais synchronisé"}</div></div>
  <div class="card"><b>💾 Données — ${COZY?"☁️ Cozy synchronisé":"💾 local (navigateur)"}</b>
   <button class="btn" onclick="exporter()">📤 Export JSON</button>
   <label class="btn gr" style="cursor:pointer">📥 Import JSON<input type="file" accept=".json" style="display:none" onchange="importer(this)"></label>
