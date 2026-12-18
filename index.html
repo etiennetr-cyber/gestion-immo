@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.13.2";
+const VERSION="0.13.3";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -70,12 +70,18 @@ function seed(){
  depenses:[],recettes:[],locataires:[],locations:[],
  travaux:[],edls:[],quittances:[],gerances:[],notes:[]};}
 let DB=seed();
+const SYNDICS_SEED=[
+ {nom:"IMMO2M — Cabinet Immo 2M",adresse:"2 avenue Louis Bozzo, 83000 Toulon",tel:"04 94 31 50 94",mail:"",site:"https://www.immo2m.com",rcs:"SIRET 504 267 188 00010 · RCS Toulon · NAF 6831Z",contacts:[]},
+ {nom:"Foncia Toulon — Montebello",adresse:"95 rue Montebello, 83000 Toulon",tel:"04 94 09 50 50",mail:"",site:"https://fr.foncia.com",rcs:"Foncia (réseau national)",contacts:[]},
+ {nom:"La Comtesse Immobilier Toulon (ex Immobilière du Cap Brun)",adresse:"10 rue Jean-Philippe Rameau, 83000 Toulon",tel:"04 94 46 74 74",mail:"",site:"https://www.lacomtesse.fr",rcs:"SIREN 401 521 208 · RCS Toulon",contacts:[{nom:"DULHOSTE Delphine",role:"Comptable",tel:"07 83 55 85 44",mail:""},{nom:"COLIN Juan",role:"Responsable",tel:"07 86 48 91 73",mail:""}]}
+];
 let user=null,view="accueil",bienId=null,pin="";
 const $=h=>document.getElementById("app");
 const eur=n=>n.toLocaleString("fr-FR",{style:"currency",currency:"EUR"});
 (async function init(){
  DB=JSON.parse(localStorage.getItem(CLE)||"null")||seed();
  if(!DB.version){DB=seed();}
+ if(!Array.isArray(DB.syndics))DB.syndics=SYNDICS_SEED.map(x=>({...x,contacts:(x.contacts||[]).map(c=>({...c}))}));
  render();
 })();
 function seedModeles(){if(!DB.modeles)DB.modeles=[];["assur","quittance","relance","revision","depart"].forEach(k=>{if(!DB.modeles.some(mo=>mo.id===k))DB.modeles.unshift({id:k,titre:DEFAUTS[k].titre,corps:DEFAUTS[k].corps});});}
@@ -194,10 +200,12 @@ function accueil(){
   const am=sc.length?`<span style="float:right;font-size:9px;background:#dc2626;color:#fff;border-radius:6px;padding:1px 5px;margin-top:2px">⚠ ${sc.length} info${sc.length>1?"s":""}</span>`:"";
   const col={Loué:"var(--vert)","Usage perso":"#94a3b8",Travaux:"var(--orange)","À louer":"var(--gris)"}[b.statut];
   return `<button class="pastille" style="background:${col}" onclick="voirBien('${b.id}')"><span class="ico">${b.statut==="Loué"?"🏠":b.statut==="Travaux"?"🔧":"🏢"}</span>${b.nom}${am}${loyerMois(b)}<small>${b.statut}</small></button>`;}).join("");
- const lots=`<h3>Dépenses · Recettes · Travaux</h3><div class="grid">
+ const naf=(DB.appels||[]).filter(a=>!a.paye).length;
+ const lots=`<h3>Dépenses · Recettes · Travaux · Appels de fonds</h3><div class="grid">
   <button class="pastille" style="background:var(--rouge)" onclick="vueDep()"><span class="ico">➖</span>Dépense</button>
   <button class="pastille" style="background:var(--vert)" onclick="vueRec()"><span class="ico">➕</span>Recette</button>
   <button class="pastille" style="background:var(--orange)" onclick="vueTrv()"><span class="ico">🔧</span>Travaux</button>
+  <button class="pastille" style="background:#0d9488" onclick="vueAppF()"><span class="ico">🏢</span>Appels fonds${naf?`<small>${naf} à payer</small>`:""}</button>
   <button class="pastille" style="background:#334155" onclick="vueAdmin()"><span class="ico">⚙️</span>Réglages</button></div>
   <div class="card" style="margin-top:12px;font-size:11px;color:var(--gris)">Base : ${DB.recettes.length} loyers · ${DB.depenses.length} dépenses · ${DB.locations.length} baux · 💾 locale (navigateur) · ${DB.edls.length} EDL. Base alimentable en permanence.</div>`;
  return eq+`<h3>Mes logements</h3><div class="grid">${pb}</div>`+lots;}
@@ -205,6 +213,43 @@ function accueil(){
 function balance(id,an){const r=DB.recettes.filter(x=>x.bien===id&&x.annee===an).reduce((s,x)=>s+x.montant,0);
  const d=DB.depenses.filter(x=>x.bien===id&&x.annee===an).reduce((s,x)=>s+x.montant,0);return{r,d,n:r-d};}
 function voirBien(id){bienId=id;view="bien";render();}
+var synDraft=null;
+function synAnnHtml(){if(!DB.syndics)DB.syndics=[];
+ return DB.syndics.map(function(sy,si){return "<div class='kv'><span><b>"+esc(sy.nom)+"</b>"+(sy.tel?" · "+esc(sy.tel):"")+(sy.adresse?"<br><small style='font-weight:400;color:var(--gris);font-size:10px'>"+esc(sy.adresse)+"</small>":"")+(sy.contacts||[]).map(function(c){return "<br><small style='font-weight:400;font-size:10px'>👤 "+esc(c.nom||"contact")+(c.role?" ("+esc(c.role)+")":"")+(c.tel?" · "+esc(c.tel):"")+(c.mail?" · "+esc(c.mail):"")+"</small>";}).join("")+"</span><span><button class='btn' style='padding:2px 8px' onclick='synModal("+si+")'>✎</button> <button class='btn r' style='padding:2px 8px' onclick='synDel("+si+")'>🗑</button></span></div>";}).join("")+"<button class='btn' onclick='synModal(-1)'>＋ Ajouter un syndic</button>";}
+function synHarv(sy){const v=k=>{const e=document.getElementById(k);return e?String(e.value).trim():(sy[k]||"");};sy.nom=v("sy_nom");sy.adresse=v("sy_ad");sy.tel=v("sy_tel");sy.mail=v("sy_mail");sy.site=v("sy_si");sy.rcs=v("sy_rc");}
+function synModal(si){if(!DB.syndics)DB.syndics=[];
+ if(si>=0){synDraft=null;synModalFor(si,DB.syndics[si]);}
+ else{synDraft={nom:"",adresse:"",tel:"",mail:"",site:"",rcs:"",contacts:[]};synModalFor(-1,synDraft);}}
+function synModalFor(si,sy){if(!sy.contacts)sy.contacts=[];
+ openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>🏢 "+(si>=0?"Modifier le syndic (annuaire)":"Nouveau syndic (annuaire)")+"</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +fld("Nom du syndic",sy.nom,"sy_nom")+fld("Adresse",sy.adresse,"sy_ad")+fld("Téléphone",sy.tel,"sy_tel")+fld("Email",sy.mail,"sy_mail")+fld("Site web",sy.site,"sy_si")+fld("RCS / Siret",sy.rcs,"sy_rc")
+ +"<h3>Points de contact (plusieurs possibles)</h3>"+(sy.contacts.map(function(c,ci){return "<div style='border:1px dashed var(--bord);border-radius:8px;padding:6px;margin:4px 0'><input placeholder='Nom' value='"+esc(c.nom)+"' onchange=\"synCtSet("+si+","+ci+",'nom',this.value)\">"
+  +"<input placeholder='Rôle (ex : gestion local pro, comptable…)' value='"+esc(c.role)+"' onchange=\"synCtSet("+si+","+ci+",'role',this.value)\">"
+  +"<input placeholder='Téléphone' value='"+esc(c.tel)+"' onchange=\"synCtSet("+si+","+ci+",'tel',this.value)\">"
+  +"<input placeholder='Email' value='"+esc(c.mail)+"' onchange=\"synCtSet("+si+","+ci+",'mail',this.value)\">"
+  +"<button class='btn r' style='padding:2px 8px;margin-top:4px' onclick='synCtDel("+si+","+ci+")'>🗑 Retirer</button></div>";}).join("")||"<div style='font-size:12px;color:var(--gris)'>Aucun contact. Ex : plusieurs interlocutrices pour un même syndic selon les lots.</div>")
+ +"<button class='btn' onclick='synCtAdd("+si+")'>＋ Ajouter un contact</button>"
+ +"<button class='btn g grand' onclick=\"synSave("+si+")\">💾 Enregistrer</button>");}
+function synCtObj(si){return (si>=0)?(DB.syndics&&DB.syndics[si]):synDraft;}
+function synCtSet(si,ci,k,val){const s=synCtObj(si);if(!s)return;if(!s.contacts)s.contacts=[];if(!s.contacts[ci])s.contacts[ci]={};s.contacts[ci][k]=val;if(si>=0)save();}
+function synCtAdd(si){const s=synCtObj(si);if(!s)return;synHarv(s);if(!s.contacts)s.contacts=[];s.contacts.push({nom:"",role:"",tel:"",mail:""});if(si>=0)save();synModalFor(si,s);}
+function synCtDel(si,ci){const s=synCtObj(si);if(!s)return;synHarv(s);s.contacts.splice(ci,1);if(si>=0)save();synModalFor(si,s);}
+function synSave(si){const v=k=>{const e=document.getElementById(k);return e?String(e.value).trim():"";};
+ if(si>=0){const s=DB.syndics[si];synHarv(s);if(!s.nom){toast("Nom obligatoire");return;}}
+ else{if(!synDraft)return;synHarv(synDraft);if(!synDraft.nom){toast("Nom obligatoire");return;}DB.syndics.push(synDraft);synDraft=null;}
+ save();closeModal();render();toast("Annuaire des syndics enregistré ✓");}
+function synDel(si){if(!confirm("Supprimer ce syndic de l'annuaire ?\n(Les fiches syndic des logements déjà remplies ne sont pas modifiées.)"))return;DB.syndics.splice(si,1);save();render();toast("Syndic supprimé de l'annuaire");}
+function synCtOpts(s){const sy=(DB.syndics||[]).find(function(x){return x.nom===(s&&s.nom);});
+ return '<option value="">— choisir un contact —</option>'+((sy&&sy.contacts)||[]).map(function(c,ci){return '<option value="'+ci+'">'+esc(c.nom+(c.role?" — "+c.role:""))+'</option>';}).join("");}
+function synPick(val){const set=(k,v2)=>{const e=document.getElementById(k);if(e)e.value=v2||""};
+ const cs=document.getElementById("sf_ctp");
+ const sy=DB.syndics&&DB.syndics[val];
+ if(!sy){if(cs)cs.innerHTML='<option value="">— choisir d\'abord un syndic —</option>';return;}
+ set("sf_nom",sy.nom);set("sf_ad",sy.adresse);set("sf_tel",sy.tel);set("sf_mail",sy.mail||"");set("sf_si",sy.site||"");set("sf_rc",sy.rcs||"");
+ if(cs)cs.innerHTML='<option value="">— choisir un contact —</option>'+(sy.contacts||[]).map(function(c,ci){return '<option value="'+ci+'">'+esc(c.nom+(c.role?" — "+c.role:""))+'</option>';}).join("");}
+function synCtSel(val){const p=document.getElementById("sf_pick");const sy=(p&&p.value!==""&&DB.syndics&&DB.syndics[p.value])||null;if(!sy)return;const c=(sy.contacts||[])[val];if(!c)return;
+ const set=(k,v2)=>{const e=document.getElementById(k);if(e)e.value=v2||""};
+ set("sf_ct",c.nom+(c.role?" — "+c.role:""));set("sf_tel",c.tel||"");set("sf_mail",c.mail||"");}
 function syndicCard(b){
  if(!b.syndic)return `<div class="card"><b>🏢 Syndic</b><div style="font-size:12px;color:var(--gris)">Aucun syndic enregistré</div><button class="btn" onclick="syndicModal('${b.id}')">＋ Ajouter le syndic</button></div>`;
  const s=b.syndic;
@@ -235,7 +280,10 @@ function syndicModal(id){
   if(s.iban){const ib=String(s.iban).replace(/\s/g,"");h+='<div class="kv"><span>IBAN</span><span style="font-weight:400;font-size:11px">'+esc(s.iban)+' <button class="btn" style="padding:2px 6px" onclick="cpTxt(&quot;'+ib+'&quot;)">⧉</button></span></div>';}
   if(s.bic)h+='<div class="kv"><span>BIC</span><span style="font-weight:400;font-size:11px">'+esc(s.bic)+'</span></div>';}
  else{h+='<div style="font-size:13px;color:var(--gris);margin:8px 0">Aucun syndic enregistré pour ce logement.</div>';}
- h+='<h3>'+(s.nom?"Modifier":"Ajouter")+'</h3>'+fld("Nom du syndic",s.nom,"sf_nom")+fld("Personne de contact",s.contact,"sf_ct")+fld("Téléphone",s.tel,"sf_tel")+fld("Email",s.mail,"sf_mail")+fld("Adresse",s.adresse,"sf_ad")
+ h+='<h3>'+(s.nom?"Modifier":"Ajouter")+'</h3>'
+  +'<label>Syndic (annuaire — géré dans Réglages)</label><select id="sf_pick" onchange="synPick(this.value)"><option value="">— saisie manuelle —</option>'+(DB.syndics||[]).map(function(sy,si){return '<option value="'+si+'"'+(sy.nom===s.nom?' selected':'')+'>'+esc(sy.nom)+'</option>';}).join('')+'</select>'
+  +'<label>Point de contact du syndic</label><select id="sf_ctp" onchange="synCtSel(this.value)">'+synCtOpts(s)+'</select>'
+  +fld("Nom du syndic",s.nom,"sf_nom")+fld("Personne de contact",s.contact,"sf_ct")+fld("Téléphone",s.tel,"sf_tel")+fld("Email",s.mail,"sf_mail")+fld("Adresse",s.adresse,"sf_ad")
   +fld("Site web",s.site,"sf_si")+fld("RCS / Siret",s.rcs,"sf_rc")+fld("Réf. copropriété",s.refCopro,"sf_cp")+fld("Réf. lot",s.refLot,"sf_lo")+fld("Tantièmes (ex : 208/1000)",s.tant,"sf_ta")+fld("Réf. dossier / gérance",s.refDossier,"sf_do")+fld("Login espace client",s.login,"sf_lg")
   +"<h3>Règlement</h3>"+fld("IBAN de la copropriété",s.iban,"sf_ib")+fld("BIC",s.bic,"sf_bi")
   +"<h3>Interlocuteurs</h3>"+fld("Comptable (nom · tél)",s.compta,"sf_co")+fld("Responsable (nom · tél)",s.resp,"sf_re")
@@ -638,10 +686,19 @@ function appHtml(bid){const as=(DB.appels||[]).filter(a=>(a.biens||[]).indexOf(b
  h+="<button class='btn g grand' onclick='appelModal(-1,\""+bid+"\")'>＋ Enregistrer un appel de fonds</button></div>";
  return h;}
 function addJ(iso,j){const d=new Date(iso);d.setDate(d.getDate()+j);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+function vueAppF(){view="appf";render();}
+function appFHtml(){const as=(DB.appels||[]);const unpaid=as.filter(a=>!a.paye).length;
+ let h="<button class='ret' onclick=\"go('accueil')\">←</button><h2>🏢 Appels de fonds syndic</h2>";
+ h+="<div class='card' style='font-size:12px;color:var(--gris)'>Tous les appels reçus des syndics, tous logements. Dès qu'un appel est marqué ✅ Payé, la dépense syndic est créée automatiquement dans la rubrique de CHAQUE logement concerné (parts égales, rubrique 229/230). "+(unpaid?"<b style='color:#b91c1c'>"+unpaid+" appel(s) à payer</b>":"Aucun appel en attente ✓")+"</div>";
+ h+="<div class='card'>"+(as.length?as.map(function(a,ai){const bn=(a.biens||[]).map(function(bid){const b=DB.biens.find(x=>x.id===bid);return b?b.nom:bid;}).join(" · ");
+  const st=a.paye?"✅ Payé le "+fmtD(a.datePaye)+(a.dep?" — dépense(s) créée(s) dans les lots":""):(a.limite?"⏳ À payer avant le "+fmtD(a.limite):"⏳ À payer");
+  return "<div class='kv'><span><b>"+esc(a.titre||"Appel")+"</b> · "+eur(a.montant||0)+"<br><small style='font-weight:400;color:var(--gris)'>"+esc(bn)+" · "+st+(a.notes?" · "+esc(a.notes):"")+"</small></span><span>"+(a.paye?"":"<button class='btn' style='padding:2px 8px' onclick='appelPaye("+ai+")'>✅ Payé</button> ")+"<button class='btn' style='padding:2px 8px' onclick='appelModal("+ai+",\""+((a.biens||[])[0]||"")+"\")'>✎</button></span></div>";}).join(""):"<div style='font-size:12px;color:var(--gris)'>Aucun appel de fonds enregistré.</div>");
+ h+="<button class='btn g grand' onclick='appelModal(-1,\"\")'>＋ Enregistrer un appel de fonds</button></div>";
+ return h;}
 function appelModal(i,bid){if(!DB.appels)DB.appels=[];const a=(i>=0)?DB.appels[i]:null;const pre=a?(a.biens||[]):[bid];
  openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>"+(a?"✎ Modifier l'appel de fonds":"＋ Appel de fonds reçu")+"</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
  +fld("Titre / période (ex : T1 2027)",a&&a.titre,"ap_ti")
- +"<label>Lots concernés (plusieurs = appel groupé)</label>"+DB.biens.map(b=>"<label style='font-weight:400'><input type='checkbox' id='ap_b_"+b.id+"'"+(pre.indexOf(b.id)>=0?" checked":"")+"> "+esc(b.nom)+"</label>").join("")
+ +"<label>Lots concernés (plusieurs = appel groupé)</label><div style='display:grid;grid-template-columns:1fr;gap:4px;margin:4px 0'>"+DB.biens.map(b=>"<label style='display:flex;align-items:center;gap:10px;font-weight:400;padding:6px 8px;border:1px solid var(--bord);border-radius:8px'><input type='checkbox' style='width:18px;height:18px;accent-color:var(--vert);flex:none' id='ap_b_"+b.id+"'"+(pre.indexOf(b.id)>=0?" checked":"")+"> "+esc(b.nom)+"</label>").join("")+"</div>"
  +"<label>Date de réception</label><input type='date' id='ap_re' value='"+((a&&a.recu)||new Date().toISOString().slice(0,10))+"'>"
  +"<label>Date limite de paiement</label><input type='date' id='ap_li' value='"+((a&&a.limite)||"")+"'>"
  +fld("Montant total (€)",a&&a.montant,"ap_mo")
@@ -910,6 +967,7 @@ function adminHtml(){
  <div class="card"><b>👤 Utilisateurs & PIN</b>
   ${DB.users.map((u,i)=>`<div class="kv"><span>${u.nom} (${u.appareil})</span><span><input style="width:80px;margin:0" value="${u.pin}" onchange="DB.users[${i}].pin=this.value;save()"></span></div>`).join("")}
   <button class="btn" onclick="const n=prompt('Nom ?');if(n){DB.users.push({nom:n,pin:'1111',appareil:'—'});save();render()}">+ Utilisateur</button></div>
+ <div class="card"><b>🏢 Annuaire des syndics</b>${synAnnHtml()}<div style="font-size:11px;color:var(--gris);margin-top:6px">Base commune des syndics : choisie par menu déroulant dans la fiche de chaque logement. Plusieurs points de contact possibles par syndic (ex : une interlocutrice pour le local pro, une autre pour un immeuble).</div></div>
  <div class="card"><b>✉️ Modèles de mail</b>${modelesHtml()}<div style="font-size:11px;color:var(--gris);margin-top:6px">Placeholders : {loc} (nom du locataire), {bien} (logement). Stockés dans la base, exportables en JSON.</div></div>
   <div class="card"><b>☁️ Synchro Dropbox</b>
  <div style="font-size:11px;color:var(--gris)">Jeton : dropbox.com/developers/apps → Create app (Scoped access · App folder) → Permissions « files.content.write / files.content.read » → Generate access token. L'app crée elle-même le dossier et le fichier base-gestion-immo.json.</div>
@@ -1141,9 +1199,9 @@ function doImportMode(fusion){const j=pendingImport;if(!j)return;
   if(!DB.notes)DB.notes=[];(j.notes||[]).forEach(x=>{if(!DB.notes.some(n=>JSON.stringify(n)===JSON.stringify(x)))DB.notes.push(x);});
   if(!DB.modeles)DB.modeles=[];(j.modeles||[]).forEach(x=>{if(!DB.modeles.some(mo=>mo.id===x.id))DB.modeles.push(x);});
   if(!DB.releves)DB.releves=[];(j.releves||[]).forEach(x=>{if(!DB.releves.some(rl=>rl.bien===x.bien&&rl.compteur===x.compteur&&rl.date===x.date))DB.releves.push(x);});
-  if(!DB.actions)DB.actions=[];(j.actions||[]).forEach(x=>{if(!DB.actions.some(ac=>ac.bien===x.bien&&(ac.num===x.num||ac.libelle===x.libelle)))DB.actions.push(x);});if(!DB.demandes)DB.demandes=[];(j.demandes||[]).forEach(x=>{if(!DB.demandes.some(d2=>d2.bien===x.bien&&d2.sujet===x.sujet&&d2.date===x.date))DB.demandes.push(x);});if(!DB.appels)DB.appels=[];(j.appels||[]).forEach(x=>{if(!DB.appels.some(y=>(y.biens||[]).join("|")===(x.biens||[]).join("|")&&y.titre===x.titre&&String(y.limite||"")===String(x.limite||"")))DB.appels.push(x);});
+  if(!DB.actions)DB.actions=[];(j.actions||[]).forEach(x=>{if(!DB.actions.some(ac=>ac.bien===x.bien&&(ac.num===x.num||ac.libelle===x.libelle)))DB.actions.push(x);});if(!DB.demandes)DB.demandes=[];(j.demandes||[]).forEach(x=>{if(!DB.demandes.some(d2=>d2.bien===x.bien&&d2.sujet===x.sujet&&d2.date===x.date))DB.demandes.push(x);});if(!DB.appels)DB.appels=[];if(!DB.syndics)DB.syndics=SYNDICS_SEED.map(x=>({...x,contacts:(x.contacts||[]).map(c=>({...c}))}));(j.appels||[]).forEach(x=>{if(!DB.appels.some(y=>(y.biens||[]).join("|")===(x.biens||[]).join("|")&&y.titre===x.titre&&String(y.limite||"")===String(x.limite||"")))DB.appels.push(x);});
   toast("Fusion effectuée ✓ (données ajoutées sans doublons)");
- }else{DB=j;if(!DB.edls)DB.edls=[];if(!DB.locataires)DB.locataires=[];if(!DB.modeles)DB.modeles=[];if(!DB.releves)DB.releves=[];if(!DB.actions)DB.actions=[];if(!DB.demandes)DB.demandes=[];if(!DB.appels)DB.appels=[];toast("Base remplacée ✓ (exemple fictif supprimé)");}
+ }else{DB=j;if(!DB.edls)DB.edls=[];if(!DB.locataires)DB.locataires=[];if(!DB.modeles)DB.modeles=[];if(!DB.releves)DB.releves=[];if(!DB.actions)DB.actions=[];if(!DB.demandes)DB.demandes=[];if(!DB.appels)DB.appels=[];if(!DB.syndics)DB.syndics=SYNDICS_SEED.map(x=>({...x,contacts:(x.contacts||[]).map(c=>({...c}))}));toast("Base remplacée ✓ (exemple fictif supprimé)");}
  pendingImport=null;save();closeModal();view="accueil";render();}
 
 function demoData(){
@@ -1190,6 +1248,7 @@ function render(){
  else if(view==="edlvoir")h+=edlVoirHtml();
  else if(view==="edlref")h+=edlRefHtml();
  else if(view==="edlrefedit")h+=edlRefEditHtml();
+ else if(view==="appf")h+=appFHtml();
  else if(view==="admin")h+=adminHtml();
  h+=`</main>`;$().innerHTML=h;
  if(view==="edl"&&document.getElementById("sc"))initSig();}
