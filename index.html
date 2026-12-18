@@ -71,7 +71,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.14.1";
+const VERSION="0.14.2";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -102,6 +102,7 @@ let __w=window.innerWidth;
 window.addEventListener("resize",function(){if(Math.abs(window.innerWidth-__w)>150){__w=window.innerWidth;if(user)render();}});
 const eur=n=>n.toLocaleString("fr-FR",{style:"currency",currency:"EUR"});
 (async function init(){
+ try{await dbxOauthCallback();}catch(e){}
  DB=JSON.parse(localStorage.getItem(CLE)||"null")||seed();
  if(!DB.version){DB=seed();}
  if(!Array.isArray(DB.syndics))DB.syndics=SYNDICS_SEED.map(x=>({...x,contacts:(x.contacts||[]).map(c=>({...c}))}));
@@ -555,41 +556,86 @@ function impSave(bid){const v=id=>{const e=document.getElementById(id);return e?
 function delDoc(bid,did){if(!confirm("Supprimer ce document de la base ? (l\u2019original sur ton ordinateur n\u2019est pas touché)"))return;DB.docs=(DB.docs||[]).filter(d=>d.id!==did);save();importModal(bid);}
 function dbxTok(){return (localStorage.getItem("dbx_token")||"").replace(/[^\x21-\x7E]/g,"").trim();}
 function dbxSetTok(v){v=(v||"").replace(/[^\x21-\x7E]/g,"").trim();v?localStorage.setItem("dbx_token",v):localStorage.removeItem("dbx_token");}
+function dbxRefreshTok(){return (localStorage.getItem("dbx_refresh")||"").trim();}
+function dbxClientId(){return (localStorage.getItem("dbx_client")||"").trim();}
+function dbxRedirect(){return window.location.origin+window.location.pathname;}
 function dbxCfg(){if(!DB.dbx)DB.dbx={dnom:"GestionImmo",edlDnom:"Immo-GitHub",auto:false};return DB.dbx;}
-function dbxPath(nom){const d=String(dbxCfg().dnom||"GestionImmo").trim();return "/"+d.replace(/\/+$/,"").replace(/^\+/, "")+"/"+nom;}
+function dbxPath(nom){const d=String(dbxCfg().dnom||"GestionImmo").trim();return "/"+d.replace(/\/+$/,"").replace(/^\/+/, "")+"/"+nom;}
+function dbxB64u(bytes){let s="";bytes.forEach(b=>s+=String.fromCharCode(b));return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
+async function dbxChallenge(v){const d=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v));return dbxB64u(new Uint8Array(d));}
+function dbxVerifier(){return dbxB64u(crypto.getRandomValues(new Uint8Array(32)));}
+async function dbxAuthorize(){const ck=dbxClientId();
+ if(!ck){toast("\u26A0\uFE0F Renseigne d'abord la cl\u00E9 de l'application (App key)");return;}
+ const v=dbxVerifier();localStorage.setItem("dbx_pkce",v);
+ const ch=await dbxChallenge(v);
+ window.location.href="https://www.dropbox.com/oauth2/authorize?client_id="+encodeURIComponent(ck)+"&response_type=code&redirect_uri="+encodeURIComponent(dbxRedirect())+"&code_challenge="+ch+"&code_challenge_method=S256&token_access_type=offline";}
+async function dbxTokenReq(params){const ck=dbxClientId();
+ const r=await fetch("https://api.dropboxapi.com/oauth2/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:Object.keys(params).map(function(k){return encodeURIComponent(k)+"="+encodeURIComponent(params[k]);}).join("&")+"&client_id="+encodeURIComponent(ck)});
+ const t=await r.text();if(!r.ok)throw new Error("HTTP "+r.status+" \u2014 "+t.slice(0,140));
+ const j=JSON.parse(t);
+ if(j.access_token)localStorage.setItem("dbx_token",j.access_token);
+ if(j.refresh_token)localStorage.setItem("dbx_refresh",j.refresh_token);
+ if(j.expires_in)localStorage.setItem("dbx_exp",String(Date.now()+(j.expires_in-120)*1000));
+ return j;}
+async function dbxOauthCallback(){const q=new URLSearchParams(window.location.search);
+ if(!q.get("code"))return false;
+ if(window.history&&window.history.replaceState)window.history.replaceState(null,"",window.location.pathname);
+ const v=localStorage.getItem("dbx_pkce")||"";
+ try{await dbxTokenReq({code:q.get("code"),grant_type:"authorization_code",code_verifier:v,redirect_uri:dbxRedirect()});
+  localStorage.removeItem("dbx_pkce");
+  toast("\u2705 Dropbox autoris\u00E9 \u2014 jetons renouvel\u00E9s automatiquement");render();return true;}
+ catch(e){toast("\u26A0\uFE0F Autorisation Dropbox : "+e.message);return false;}}
+async function dbxRefresh(){if(!dbxRefreshTok()||!dbxClientId())return false;
+ try{await dbxTokenReq({grant_type:"refresh_token",refresh_token:dbxRefreshTok()});return true;}
+ catch(e){return false;}}
+async function dbxEnsure(){const exp=Number(localStorage.getItem("dbx_exp")||0);
+ if(dbxTok()&&(!exp||Date.now()<exp))return dbxTok();
+ if(dbxRefreshTok()&&await dbxRefresh())return dbxTok();
+ return dbxTok();}
+async function dbxReq(url,opts){opts=opts||{};opts.headers=Object.assign({},opts.headers||{});
+ const tok=await dbxEnsure();
+ if(!tok){toast("\u26A0\uFE0F Dropbox non configur\u00E9 (R\u00E9glages)");return null;}
+ opts.headers.Authorization="Bearer "+tok;
+ let r=await fetch(url,opts);
+ if(r.status===401){if(await dbxRefresh()){opts.headers.Authorization="Bearer "+dbxTok();r=await fetch(url,opts);}
+  else toast("\u26A0\uFE0F Jeton Dropbox expir\u00E9 \u2014 R\u00E9glages \u2192 \uD83D\uDD17 Autoriser Dropbox");}
+ return r;}
 async function dbxTest(){const tk=document.getElementById("dbx_tok");if(tk&&tk.value.trim())dbxSetTok(tk.value.trim());
- if(!dbxTok()){toast("⚠️ Colle d'abord le jeton d'accès");return;}
- try{const r=await fetch("https://api.dropboxapi.com/2/users/get_current_account",{method:"POST",headers:{Authorization:"Bearer "+dbxTok(),"Content-Type":"application/json"},body:"{}"});
-  const t=await r.text();if(!r.ok)throw new Error("HTTP "+r.status+" — "+t.slice(0,120));
+ if(!dbxTok()&&!dbxRefreshTok()){toast("\u26A0\uFE0F Dropbox non configur\u00E9 (R\u00E9glages)");return;}
+ try{const r=await dbxReq("https://api.dropboxapi.com/2/users/get_current_account",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  if(!r)return;
+  const t=await r.text();if(!r.ok)throw new Error("HTTP "+r.status+" \u2014 "+t.slice(0,120));
   let j=null;try{j=JSON.parse(t);}catch(e){}
-  toast("✅ Jeton valide — "+((j&&j.name&&j.name.display_name)||j.email||"compte OK"));render();}catch(e){toast("⚠️ Jeton : "+e.message);}}
-async function dbxPush(){window.__dbxPend=false;if(!dbxTok()){toast("⚠️ Dropbox non configuré (Réglages)");return;}
+  toast("\u2705 Jeton valide \u2014 "+((j&&j.name&&j.name.display_name)||j.email||"compte OK"));render();}catch(e){toast("\u26A0\uFE0F Jeton : "+e.message);}}
+async function dbxPush(){window.__dbxPend=false;if(!dbxTok()&&!dbxRefreshTok()){toast("\u26A0\uFE0F Dropbox non configur\u00E9 (R\u00E9glages)");return;}
  try{let sm=null;
-  try{const m=await fetch("https://api.dropboxapi.com/2/files/get_metadata",{method:"POST",headers:{Authorization:"Bearer "+dbxTok(),"Content-Type":"application/json"},body:JSON.stringify({path:dbxPath("base-gestion-immo.json"),include_deleted:false})});
-   if(m.ok){const mj=JSON.parse(await m.text());sm=mj.server_modified||null;}}catch(e2){}
+  try{const m=await dbxReq("https://api.dropboxapi.com/2/files/get_metadata",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:dbxPath("base-gestion-immo.json"),include_deleted:false})});
+   if(m&&m.ok){const mj=JSON.parse(await m.text());sm=mj.server_modified||null;}}catch(e2){}
   const lp=localStorage.getItem("dbx_last_pull");
-  if(sm&&lp&&sm>lp){toast("⚠️ Version Dropbox plus récente ("+String(sm).slice(0,16).replace("T"," ")+" UTC) — ⬇️ Récupérer la base d'abord, envoi annulé");return;}
+  if(sm&&lp&&sm>lp){toast("\u26A0\uFE0F Version Dropbox plus r\u00E9cente ("+String(sm).slice(0,16).replace("T"," ")+" UTC) \u2014 \u2B07\uFE0F R\u00E9cup\u00E9rer la base d'abord, envoi annul\u00E9");return;}
   const corps=JSON.stringify(Object.assign({},DB,{_dbx_sync:new Date().toISOString()}));
-  const r=await fetch("https://content.dropboxapi.com/2/files/upload",{method:"POST",headers:{Authorization:"Bearer "+dbxTok(),"Content-Type":"application/octet-stream","Dropbox-API-Arg":JSON.stringify({path:dbxPath("base-gestion-immo.json"),mode:"overwrite",mute:false})},body:corps});
-  const t=await r.text();if(!r.ok)throw new Error("HTTP "+r.status+" — "+t.slice(0,140));
+  const r=await dbxReq("https://content.dropboxapi.com/2/files/upload",{method:"POST",headers:{"Content-Type":"application/octet-stream","Dropbox-API-Arg":JSON.stringify({path:dbxPath("base-gestion-immo.json"),mode:"overwrite",mute:false})},body:corps});
+  if(!r)return;
+  const t=await r.text();if(!r.ok)throw new Error("HTTP "+r.status+" \u2014 "+t.slice(0,140));
   localStorage.setItem("dbx_last",new Date().toISOString());
-  try{const m2=await fetch("https://api.dropboxapi.com/2/files/get_metadata",{method:"POST",headers:{Authorization:"Bearer "+dbxTok(),"Content-Type":"application/json"},body:JSON.stringify({path:dbxPath("base-gestion-immo.json")})});if(m2.ok){const sm2=(JSON.parse(await m2.text())).server_modified||null;if(sm2)localStorage.setItem("dbx_last_pull",sm2);}}catch(e3){}
-  render();toast("☁️ Base envoyée sur Dropbox ✓");
- }catch(e){toast("⚠️ Envoi Dropbox : "+e.message);}}
-function dbxFlush(){if(window.__dbxPend&&DB.dbx&&DB.dbx.auto&&localStorage.getItem("dbx_token")){clearTimeout(window.__dbxT);dbxPush();}}
+  try{const m2=await dbxReq("https://api.dropboxapi.com/2/files/get_metadata",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:dbxPath("base-gestion-immo.json")})});if(m2&&m2.ok){const sm2=(JSON.parse(await m2.text())).server_modified||null;if(sm2)localStorage.setItem("dbx_last_pull",sm2);}}catch(e3){}
+  render();toast("\u2601\uFE0F Base envoy\u00E9e sur Dropbox \u2713");
+ }catch(e){toast("\u26A0\uFE0F Envoi Dropbox : "+e.message);}}
+function dbxFlush(){if(window.__dbxPend&&DB.dbx&&DB.dbx.auto&&(localStorage.getItem("dbx_token")||localStorage.getItem("dbx_refresh"))){clearTimeout(window.__dbxT);dbxPush();}}
 window.addEventListener("pagehide",dbxFlush);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")dbxFlush();});
-async function dbxPull(){if(!dbxTok()){toast("⚠️ Dropbox non configuré (Réglages)");return;}
- try{const r=await fetch("https://content.dropboxapi.com/2/files/download",{method:"POST",headers:{Authorization:"Bearer "+dbxTok(),"Dropbox-API-Arg":JSON.stringify({path:dbxPath("base-gestion-immo.json")})}});
-  const t=await r.text();if(r.status===409){toast("⚠️ base-gestion-immo.json introuvable — envoie d'abord la base");return;}
-  if(!r.ok)throw new Error("HTTP "+r.status+" — "+t.slice(0,140));
+async function dbxPull(){if(!dbxTok()&&!dbxRefreshTok()){toast("\u26A0\uFE0F Dropbox non configur\u00E9 (R\u00E9glages)");return;}
+ try{const r=await dbxReq("https://content.dropboxapi.com/2/files/download",{method:"POST",headers:{"Dropbox-API-Arg":JSON.stringify({path:dbxPath("base-gestion-immo.json")})}});
+  if(!r)return;
+  const t=await r.text();if(r.status===409){toast("\u26A0\uFE0F base-gestion-immo.json introuvable \u2014 envoie d'abord la base");return;}
+  if(!r.ok)throw new Error("HTTP "+r.status+" \u2014 "+t.slice(0,140));
   const d=JSON.parse(t);
-  if(!d.biens||!d.recettes){toast("⚠️ Fichier invalide");return;}
+  if(!d.biens||!d.recettes){toast("\u26A0\uFE0F Fichier invalide");return;}
   if(!confirm("Remplacer la base locale par la version Dropbox ("+d.biens.length+" biens) ?"))return;
   const cf=DB.dbx;DB=Object.assign({},d);if(cf)DB.dbx=cf;save();render();
-  try{const m3=await fetch("https://api.dropboxapi.com/2/files/get_metadata",{method:"POST",headers:{Authorization:"Bearer "+dbxTok(),"Content-Type":"application/json"},body:JSON.stringify({path:dbxPath("base-gestion-immo.json")})});if(m3.ok){const sm3=(JSON.parse(await m3.text())).server_modified||null;if(sm3)localStorage.setItem("dbx_last_pull",sm3);}}catch(e4){}
-  toast("⬇️ Base récupérée depuis Dropbox ✓");
- }catch(e){toast("⚠️ Récup Dropbox : "+e.message);}}
+  try{const m3=await dbxReq("https://api.dropboxapi.com/2/files/get_metadata",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:dbxPath("base-gestion-immo.json")})});if(m3&&m3.ok){const sm3=(JSON.parse(await m3.text())).server_modified||null;if(sm3)localStorage.setItem("dbx_last_pull",sm3);}}catch(e4){}
+  toast("\u2B07\uFE0F Base r\u00E9cup\u00E9r\u00E9e depuis Dropbox \u2713");
+ }catch(e){toast("\u26A0\uFE0F R\u00E9cup Dropbox : "+e.message);}}
 let RELOPEN={};
 function relTog(bid,cm){RELOPEN[bid+"|"+cm]=!RELOPEN[bid+"|"+cm];render();}
 function relHtml(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return"";
@@ -1151,8 +1197,11 @@ function adminHtml(){
  <div class="card"><b>🏢 Annuaire des syndics</b>${synAnnHtml()}<div style="font-size:11px;color:var(--gris);margin-top:6px">Base commune des syndics : choisie par menu déroulant dans la fiche de chaque logement. Plusieurs points de contact possibles par syndic (ex : une interlocutrice pour le local pro, une autre pour un immeuble).</div></div>
  <div class="card"><b>✉️ Modèles de mail</b>${modelesHtml()}<div style="font-size:11px;color:var(--gris);margin-top:6px">Placeholders : {loc} (nom du locataire), {bien} (logement). Stockés dans la base, exportables en JSON.</div></div>
   <div class="card"><b>☁️ Synchro Dropbox</b>
- <div style="font-size:11px;color:var(--gris)">Jeton : dropbox.com/developers/apps → Create app (Scoped access · App folder) → Permissions « files.content.write / files.content.read » → Generate access token. L'app crée elle-même le dossier et le fichier base-gestion-immo.json.</div>
- <label>Jeton d'accès</label><input type="password" id="dbx_tok" value="${esc(dbxTok())}" onchange="dbxSetTok(this.value)">
+ <div style="font-size:11px;color:var(--gris)">Les jetons Dropbox expirent au bout de ~4 h. Autorise une fois avec le bouton 🔗 : l'application renouvellera le jeton automatiquement, plus rien à refaire. Préalable sur dropbox.com/developers/apps → ton application : Permissions « files.content.write / files.content.read » et Redirect URI : <b>https://etiennetr-cyber.github.io/gestion-immo/</b></div>
+ <label>Clé de l'application (App key — sur la page de ton app Dropbox)</label><input id="dbx_ck" value="${esc(dbxClientId())}" onchange="localStorage.setItem('dbx_client',this.value.trim());save()">
+ <button class="btn g grand" onclick="dbxAuthorize()">🔗 Autoriser Dropbox (jetons renouvelés automatiquement)</button>
+ ${dbxRefreshTok()?"<div style='font-size:12px;color:#15803d;margin-top:4px'>✓ Renouvellement automatique actif</div>":"<div style='font-size:12px;color:var(--gris);margin-top:4px'>Dépannage : jeton manuel (expire ~4 h, à recoller)</div>"}
+ <label>Jeton d'accès (manuel, dépannage)</label><input type="password" id="dbx_tok" value="${esc(dbxTok())}" onchange="dbxSetTok(this.value)">
  <label>Dossier Dropbox</label><input id="dbx_dnom" value="${esc(dbxCfg().dnom)}" onchange="dbxCfg().dnom=this.value;save()">
  <label>Dossier EDL (documents d'état des lieux)</label><input id="dbx_edl" value="${esc(dbxCfg().edlDnom)}" onchange="dbxCfg().edlDnom=this.value;save()">
  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" style="width:auto;margin:0" ${dbxCfg().auto?"checked":""} onchange="dbxCfg().auto=this.checked;save()"> Envoi automatique (5 s après chaque modification)</label>
@@ -1343,11 +1392,12 @@ function edlCorps(e){const b=DB.biens.find(x=>x.id===e.bien)||{};
  return {nom:"EDL_"+e.type+"_"+(b.nom||"logement")+"_"+(e.date||""),corps:h};}
 
 function docWordEDL(){const d=edlCorps(edl);docWord(d.nom,d.corps);}
-async function edlDbxUpload(e){if(!dbxTok()){toast("\u26A0\uFE0F Dropbox non configur\u00E9 (R\u00E9glages)");return;}
+async function edlDbxUpload(e){if(!dbxTok()&&!dbxRefreshTok()){toast("\u26A0\uFE0F Dropbox non configur\u00E9 (R\u00E9glages)");return;}
  try{const d=edlCorps(e),nom=d.nom.replace(/[^\w\-]+/g,"_")+".doc";
   const corps="\ufeff<html><head><meta charset='UTF-8'></head><body style='font-family:Calibri,Arial,sans-serif'>"+d.corps+"</body></html>";
   const dossier=String(dbxCfg().edlDnom||"Immo-GitHub").trim().replace(/^\/+/, "").replace(/\/+$/, "");
-  const r=await fetch("https://content.dropboxapi.com/2/files/upload",{method:"POST",headers:{Authorization:"Bearer "+dbxTok(),"Content-Type":"application/octet-stream","Dropbox-API-Arg":JSON.stringify({path:"/"+dossier+"/"+nom,mode:"add",autorename:true,mute:false})},body:corps});
+  const r=await dbxReq("https://content.dropboxapi.com/2/files/upload",{method:"POST",headers:{"Content-Type":"application/octet-stream","Dropbox-API-Arg":JSON.stringify({path:"/"+dossier+"/"+nom,mode:"add",autorename:true,mute:false})},body:corps});
+  if(!r)return;
   const t=await r.text();if(!r.ok)throw new Error("HTTP "+r.status+" \u2014 "+t.slice(0,140));
   toast("\u2601\uFE0F EDL enregistr\u00E9 dans Dropbox/"+dossier+" \u2713");
  }catch(e2){toast("\u26A0\uFE0F Envoi EDL Dropbox : "+e2.message);}}
