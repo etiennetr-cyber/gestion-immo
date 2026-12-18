@@ -71,7 +71,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.14.6";
+const VERSION="0.14.7";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -1195,21 +1195,14 @@ function valideEDL(){
  view="edldoc";render();}
 function edlDocHtml(){
  const e=edl,b=DB.biens.find(x=>x.id===e.bien);
+ const d=edlCorps(e);
  return `<button class="ret" onclick="go('bien')">← ${b.nom}</button>
  <div class="card"><b>Document EDL ${e.type==="entrant"?"entrant":"sortant"} — ${b.nom}</b>
- <div class="doc">ÉTAT DES LIEUX ${e.type.toUpperCase()}
-
-Logement : ${b.nom} — ${b.adresse}
-Locataire : ${e.loc||"—"}
-Bailleur : ${DB.proprio||"—"}
-Date : ${fmtD(e.date)} — ${new Date(e.horodatage).toLocaleString("fr-FR")}
-Constaté en présence des parties, pièce par pièce, avec photographies annexées.</div>
- ${e.pieces.map(p=>`<div class="card"><b>${p.nom}</b><div class="kv"><span>Observations</span><span style="font-weight:400">${p.obs||"—"}</span></div>
- <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${p.photos.map(ph=>`<img class="ph" src="${ph}">`).join("")}</div></div>`).join("")}
- ${(e.sig||e.sig2)?`<div class="card"><b>Signatures</b><div style="font-size:11px;color:var(--gris)">Horodatées ${new Date(e.horodatage).toLocaleString("fr-FR")}</div><div style="display:flex;gap:8px;flex-wrap:wrap">${e.sig2?`<div style="text-align:center"><small>Bailleur</small><br><img src="${e.sig2}" style="height:90px;background:#fff;border:1px solid var(--bord);border-radius:8px"></div>`:""}${e.sig?`<div style="text-align:center"><small>Locataire</small><br><img src="${e.sig}" style="height:90px;background:#fff;border:1px solid var(--bord);border-radius:8px"></div>`:""}</div></div>`:""}
- <button class="btn grand" onclick="docWordEDL()">📄 Word (photos et signature incluses)</button>
+ <div style="font-size:11px;color:var(--gris);margin:4px 0">Document complet : comparatif entrée/départ, compteurs, clés, photos et signatures. Le bouton 🖨️ imprime exactement ce document.</div>
+ <div class="doc" style="white-space:normal;overflow-x:auto">${d.corps}</div>
+ <button class="btn grand" onclick="docWordEDL()">📄 Word (document complet)</button>
  <button class="btn grand" onclick="edlDbxUpload(edl)">☁️ Enregistrer dans Dropbox</button>
- <button class="btn grand" onclick="window.print()">🖨️ Imprimer / Enregistrer en PDF</button></div>`;}
+ <button class="btn grand" onclick="window.print()">🖨️ Imprimer / Enregistrer en PDF (document complet)</button></div>`;}
 function edlListeHtml(){
  const l=DB.edls.filter(e=>e.bien===bienId);
  return `<button class="ret" onclick="go('bien')">← ${DB.biens.find(x=>x.id===bienId).nom}</button>
@@ -1220,12 +1213,11 @@ let edlVoir=0;
 function voirEDL(i){edlVoir=i;view="edlvoir";edlFull=DB.edls[i];render();}
 function edlVoirHtml(){const e=edlFull||DB.edls[edlVoir];if(!e)return "<div class='card'>EDL introuvable</div>";
  const b=DB.biens.find(x=>x.id===e.bien)||{nom:"—"};
- let h=`<button class="ret" onclick="view='edlliste';render()">← Liste</button>
- <div class="card"><b>EDL ${e.type} — ${b.nom} (${fmtD(e.date)})</b>`;
- (e.pieces||[]).forEach(p=>{h+=`<div class="kv"><span>${p.nom}</span><span style="font-weight:400">${p.obs||"—"}</span></div>
- <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:4px 0">${p.photos.map(ph=>`<img class="ph" src="${ph}">`).join("")}</div>`});
- if(e.sig)h+=`<div class="card"><b>Signature locataire</b><img src="${e.sig}" style="height:80px;background:#fff"></div>`;
- return h+"</div>";}
+ return `<button class="ret" onclick="view='edlliste';render()">← Liste</button>
+ <div class="card"><b>EDL ${e.type} — ${b.nom} (${fmtD(e.date)})</b>
+ <div class="doc" style="white-space:normal;overflow-x:auto">${edlCorps(e).corps}</div>
+ <button class="btn grand" onclick="docWordEDLVoir()">📄 Word (document complet)</button></div>`;}
+function docWordEDLVoir(){const e=edlFull||DB.edls[edlVoir];if(!e)return;const d=edlCorps(e);docWord(d.nom,d.corps);}
 
 let anneeImpots=new Date().getFullYear();
 let impDecl="foncier";
