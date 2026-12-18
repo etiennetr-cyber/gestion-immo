@@ -71,7 +71,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.14.0";
+const VERSION="0.14.1";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -79,7 +79,7 @@ const RUBRIQUES=["223 · Assurance (PNO, GLI, impayés)","224 · Entretien et r�
 const RUBLEGAL={"223 · Assurance (PNO, GLI, impayés)":"2044 ligne 223 — primes d'assurance (PNO, GLI, loyers impayés) · art. 31 I-1° a bis CGI","224 · Entretien et réparations":"2044 ligne 224 — dépenses d'entretien et réparation · art. 31 I-1° a CGI","224 · Travaux d'amélioration":"2044 ligne 224 — dépenses d'amélioration · art. 31 I-1° b CGI (agrandissement NON déductible)","221/222 · Frais d'administration et de gestion":"2044 ligne 221 (réels) ou 222 (forfait 20 €/local) — frais d'administration et de gestion","250 · Intérêts et frais d'emprunt":"2044 ligne 250 — intérêts et frais d'emprunt · art. 31 I-1° d CGI (capital NON déductible)","227 · Taxe foncière (hors TEOM)":"2044 ligne 227 — taxe foncière · art. 31 I-1° c CGI (TEOM récupérable : non déductible)","229/230 · Syndic : provisions et régularisation":"2044 lignes 229/230 — provisions pour charges de copropriété + régularisation N-1","220 · Charges récupérables non récupérées":"2044 — charges récupérables non récupérées (déductibles, notamment au départ du locataire)","Hors 2044 · Non déductible (capital, TEOM, usage perso)":"Hors 2044 — non déductible (capital remboursé, agrandissement, usage perso, TEOM)","Divers · À ventiler":"2044 — à ventiler selon la nature de la dépense","Mobilier du meublé (renouvellement - à amortir)":"BIC — mobilier du meublé : amortissable (liasse 2031), pas de ligne 2044"};
 function rubOf(r){const N={"Assurance":"223 · Assurance (PNO, GLI, impayés)","Assurances":"223 · Assurance (PNO, GLI, impayés)","Entretien / réparations":"224 · Entretien et réparations","Entretien, réparations et améliorations":"224 · Entretien et réparations","Travaux d'amélioration":"224 · Travaux d'amélioration","Travaux":"224 · Travaux d'amélioration","Frais de gestion":"221/222 · Frais d'administration et de gestion","Frais de gestion et administration":"221/222 · Frais d'administration et de gestion","Intérêts d'emprunt":"250 · Intérêts et frais d'emprunt","Taxe foncière / TEOM":"227 · Taxe foncière (hors TEOM)","Taxes et impôts":"227 · Taxe foncière (hors TEOM)","Provisions / appels de fonds syndic":"229/230 · Syndic : provisions et régularisation","Syndic : provisions et appels de fonds":"229/230 · Syndic : provisions et régularisation","Charges non récupérées":"220 · Charges récupérables non récupérées","Non déductible / usage perso":"Hors 2044 · Non déductible (capital, TEOM, usage perso)","Divers":"Divers · À ventiler","Consommations et frais divers (à ventiler)":"Divers · À ventiler"};return N[r]||r;}
 const MAGASINS=[["Mr Bricolage","#f2662b"],["Leroy Merlin","#78be20"],["IKEA","#0058a3"],["Castorama","#ff7900"],["Brico Dépôt","#003da5"],["Carrefour","#004e9e"],["Boulanger","#e2001a"],["BUT","#d52b1e"]];
-const PIECES=["Cuisine","Salon","Chambre","Salle de bain","WC","Entrée / Extérieur"];
+const PIECES=["Entrée","Cuisine","Salon","Chambre","Salle de bain","WC","Clés","Compteurs","Divers"];
 function seed(){
  const b=[["d1","Logement 1","—","À définir","",null,null,null,null,null]];
  return{version:VERSION,users:[{nom:"Utilisateur 1",pin:"1234",appareil:"—"},{nom:"Utilisateur 2",pin:"0000",appareil:"—"}],proprio:"le bailleur",
@@ -836,79 +836,175 @@ function trvHtml(){return `<button class="ret" onclick="go('accueil')">←</butt
 
 /* ---- EDL (photos + signature) ---- */
 let edl=null;
+const CLES_TYPES=["Entrée immeuble","Entrée appartement","Boîte aux lettres","Local à vélos","Portail / garage","Local technique","Autre"];
+function isCles(p){return /cl[\u00e9e]/i.test(p.nom||"");}
+function isCompt(p){return /compteur/i.test(p.nom||"");}
+function isDivers(p){return /divers/i.test(p.nom||"");}
+function isClesNom(n){return /cl[\u00e9e]/i.test(n||"");}
+function pEtat(p){return p.etat||(p.surf&&[p.surf.pl,p.surf.mu,p.surf.so].filter(Boolean).join(" · "))||"";}
+function pRev(p){return p.rev||"";}
 function vueEDL(bid,type){
  const b=DB.biens.find(x=>x.id===bid);
  const entrant=DB.edls.filter(e=>e.bien===bid&&e.type==="entrant").slice(-1)[0];
  const ref=b.edlRef;
  edl={bien:bid,type,loc:b.loc,date:new Date().toISOString().slice(0,10),phase:"saisie",cert:false,lieu:"Toulon",heure:quartHeure(),nomB:(DB.proprio||""),nomL:(b.loc||""),
-  pieces:(ref?ref.sections.map(s=>({nom:s.nom,lignes:s.lignes})):PIECES.map(p=>({nom:p,lignes:null}))).map(p=>({nom:p.nom,photos:[],obs:(type==="entrant"&&p.lignes)?p.lignes.join("\n"):"",refObs:p.lignes?{obs:p.lignes.join("\n")}:null,elems:(p.lignes||[]).map(li=>({nom:li,etat:"",manq:false,com:"",nb:""})),surf:{pl:"",mu:"",so:""},propre:"",revu:false})),sig:null,sig2:null};
- if(entrant){edl.pieces.forEach(p=>{const q=(entrant.pieces||[]).find(x=>x.nom===p.nom);if(q){p.refObs=q;p.refElems=q.elems||[];p.refPropre=q.propre||"";p.refSurf=q.surf||{};
-  if(type==="sortant"){p.surf={pl:(q.surf||{}).pl||"",mu:(q.surf||{}).mu||"",so:(q.surf||{}).so||""};p.propre=q.propre||"";
+  pieces:(ref?ref.sections.map(s=>({nom:s.nom,lignes:s.lignes})):PIECES.map(p=>({nom:p,lignes:null}))).map(p=>({
+   nom:p.nom,photos:[],obs:(type==="entrant"&&p.lignes)?p.lignes.join("\n"):"",refObs:p.lignes?{obs:p.lignes.join("\n")}:null,
+   elems:(p.lignes||[]).map(li=>({nom:li,etat:"",manq:false,com:"",nb:""})),
+   etat:"",rev:"",propre:"",revu:false,
+   cles:isClesNom(p.nom)?(p.lignes||[]).map(li=>({type:li,nb:""})):[],
+   cpt:{}
+  })),sig:null,sig2:null};
+ if(entrant){edl.pieces.forEach(p=>{const q=(entrant.pieces||[]).find(x=>x.nom===p.nom);if(q){
+  p.refObs=q;p.refPhotos=q.photos||[];p.refElems=q.elems||[];p.refPropre=q.propre||"";
+  p.refEtat=pEtat(q);p.refRev=q.rev||"";
+  p.refCles=(q.cles&&q.cles.length)?q.cles:(isCles(p)?(q.elems||[]).map(el=>({type:el.nom,nb:el.nb||""})):[]);
+  p.refCpt=q.cpt||{};
+  if(type==="sortant"){p.etat=pEtat(q)||"";p.rev=q.rev||"";p.propre=q.propre||"";
+   p.cles=p.refCles.map(c=>({type:c.type,nb:c.nb})).concat((p.cles||[]).filter(c=>!p.refCles.some(x=>x.type===c.type)));
+   p.cpt=Object.assign({},q.cpt||{});
    (p.elems||[]).forEach(function(el,j){const re=(q.elems||[])[j]||{};el.etat=re.etat||"";el.nb=re.nb||"";});}}});}
  view="edl";render();}
 function quartHeure(){const d=new Date();let hh=d.getHours(),mm=Math.round(d.getMinutes()/15)*15;if(mm===60){mm=0;hh=(hh+1)%24;}return String(hh).padStart(2,"0")+"h"+String(mm).padStart(2,"0");}
+function heureOptions(){const o=[];for(let hh=0;hh<24;hh++)for(let mm=0;mm<60;mm+=15)o.push(String(hh).padStart(2,"0")+"h"+String(mm).padStart(2,"0"));return o;}
 function addPhoto(pi,input){
  const fl=[].slice.call(input.files||[]).slice(0,6);if(!fl.length)return;
  let done=0;
  fl.forEach(function(f){const r=new FileReader();
-  r.onload=e=>{const img=new Image();img.onload=()=>{
-   const c=document.createElement("canvas"),max=640,s=Math.min(max/img.width,max/img.height,1);
+  r.onload=e=>{const img=new Image();img.onload=()=>{const c=document.createElement("canvas"),max=640,s=Math.min(max/img.width,max/img.height,1);
    c.width=img.width*s;c.height=img.height*s;
    c.getContext("2d").drawImage(img,0,0,c.width,c.height);
    edl.pieces[pi].photos.push(c.toDataURL("image/jpeg",.6));
    done++;if(done===fl.length)render();};img.src=e.target.result;};
   r.readAsDataURL(f);});
 }
-function isCles(p){return /cl[\u00e9e]/i.test(p.nom||"");}
 function edlStructHtml(p,i){
  const S=["EN","BE","EU","ME"],P=["Bonne","Moyenne","Mauvaise"];
  const opt=(cur,lab)=>"<option value=''>"+lab+"</option>"+S.map(s=>"<option"+(s===cur?" selected":"")+">"+s+"</option>").join("");
  const op=(cur,lab)=>"<option value=''>"+lab+"</option>"+P.map(s=>"<option"+(s===cur?" selected":"")+">"+s+"</option>").join("");
  const sor=edl.type==="sortant";let h="";
- if(!isCles(p)){const rs=p.refSurf||{};
-  h+="<div class='kv'><span>Plafond / Murs / Sol"+(sor&&(rs.pl||rs.mu||rs.so)?" <small style='color:var(--gris)'>(entrant : "+esc(rs.pl||"—")+" · "+esc(rs.mu||"—")+" · "+esc(rs.so||"—")+")</small>":"")+"</span><span><select onchange=\"edl.pieces["+i+"].surf.pl=this.value\">"+opt((p.surf||{}).pl,"— plafond")+"</select> <select onchange=\"edl.pieces["+i+"].surf.mu=this.value\">"+opt((p.surf||{}).mu,"— murs")+"</select> <select onchange=\"edl.pieces["+i+"].surf.so=this.value\">"+opt((p.surf||{}).so,"— sol")+"</select></span></div>";
-  h+="<div class='kv'><span>Propreté"+(sor&&p.refPropre?" <small style='color:var(--gris)'>(entrant : "+esc(p.refPropre)+")</small>":"")+"</span><span><select onchange=\"edl.pieces["+i+"].propre=this.value\">"+op(p.propre,"— propreté")+"</select></span></div>";}
+ if(isCles(p)){
+  (p.cles||[]).forEach(function(c,j){const re=(sor&&(p.refCles||[])[j])||((sor&&(p.refCles||[]).find(x=>x.type===c.type))||{});
+   const types=CLES_TYPES.concat((p.cles||[]).map(x=>x.type)).filter((v,k,a)=>a.indexOf(v)===k);
+   h+="<div style='border-top:1px dashed var(--bord);padding:4px 0'><select onchange=\"edl.pieces["+i+"].cles["+j+"].type=this.value\">"+types.map(t=>"<option"+(t===c.type?" selected":"")+">"+esc(t)+"</option>").join("")+"</select>"
+   +" <input placeholder='Nombre' style='width:64px;display:inline-block' value='"+esc(c.nb||"")+"' onchange=\"edl.pieces["+i+"].cles["+j+"].nb=this.value\">"
+   +(sor&&re?" <small style='color:var(--gris)'>(entrant : "+esc(re.nb||"—")+")</small>":"")
+   +" <button class='btn r' style='padding:2px 8px' onclick=\"edl.pieces["+i+"].cles.splice("+j+",1);render()\">🗑</button></div>";});
+  h+="<button class='btn' style='padding:2px 8px;margin:2px 0' onclick='edlCleAdd("+i+")'>＋ Ajouter une clé</button>";
+  return h;}
+ if(isCompt(p)){
+  const c=p.cpt||{},r=p.refCpt||{};p.cpt=c;
+  const inp=(k,lab,ph)=>"<div class='kv'><span>"+lab+(sor&&r[k]?" <small style='color:var(--gris)'>(entrant : "+esc(r[k])+")</small>":"")+"</span><span><input placeholder='"+ph+"' value='"+esc(c[k]||"")+"' onchange=\"edl.pieces["+i+"].cpt."+k+"=this.value\"></span></div>";
+  h+="<div style='border-top:1px dashed var(--bord);padding:4px 0'><b>💧 Eau</b></div>";
+  h+=inp("eauLoc","Localisation compteur","placard cuisine, palier…");
+  if(sor){h+="<div class='kv'><span>Relevé à l'entrée</span><span style='font-weight:400'>"+esc(c.eauRel||"—")+" m³</span></div>";h+=inp("eauRelS","Relevé sortie","m³ à la sortie");}
+  else h+=inp("eauRel","Relevé","m³");
+  h+="<div class='kv'><span>État compteur"+(sor&&r.eauEtat?" <small style='color:var(--gris)'>(entrant : "+esc(r.eauEtat)+")</small>":"")+"</span><span><select onchange=\"edl.pieces["+i+"].cpt."+(sor?"eauEtatS":"eauEtat")+"=this.value\">"+opt(c[sor?"eauEtatS":"eauEtat"],"— état")+"</select></span></div>";
+  h+="<div style='border-top:1px dashed var(--bord);padding:4px 0'><b>⚡ Électricité</b></div>";
+  h+=inp("edfRef","Réf compteur Linky","n° du compteur");
+  h+=inp("edfHP","Index heures pleines","kWh");
+  h+=inp("edfHC","Index heures creuses","kWh");
+  h+="<div style='border-top:1px dashed var(--bord);padding:4px 0'><b>🔥 Eau chaude / ballon</b></div>";
+  h+=inp("ballonLoc","Emplacement ballon","grenier, placard…");
+  h+="<div class='kv'><span>État ballon"+(sor&&r.ballonEtat?" <small style='color:var(--gris)'>(entrant : "+esc(r.ballonEtat)+")</small>":"")+"</span><span><select onchange=\"edl.pieces["+i+"].cpt."+(sor?"ballonEtatS":"ballonEtat")+"=this.value\">"+opt(c[sor?"ballonEtatS":"ballonEtat"],"— état")+"</select></span></div>";
+  return h;}
+ if(!isDivers(p)){
+  h+="<div class='kv'><span>État général"+(sor&&p.refEtat?" <small style='color:var(--gris)'>(entrant : "+esc(p.refEtat)+")</small>":"")+"</span><span><select onchange=\"edl.pieces["+i+"].etat=this.value\">"+opt(p.etat,"— état")+"</select></span></div>";
+  h+="<div class='kv'><span>Revêtements (détail)"+(sor&&p.refRev?" <small style='color:var(--gris)'>(entrant : "+esc(p.refRev)+")</small>":"")+"</span><span><input placeholder='ex : parquet chêne, carrelage gris, peinture blanche…' value='"+esc(p.rev||"")+"' onchange=\"edl.pieces["+i+"].rev=this.value\"></span></div>";}
+ h+="<div class='kv'><span>Propreté"+(sor&&p.refPropre?" <small style='color:var(--gris)'>(entrant : "+esc(p.refPropre)+")</small>":"")+"</span><span><select onchange=\"edl.pieces["+i+"].propre=this.value\">"+op(p.propre,"— propreté")+"</select></span></div>";
  (p.elems||[]).forEach(function(el,j){const re=(sor&&p.refElems&&p.refElems[j])||{};
   h+="<div style='border-top:1px dashed var(--bord);padding:4px 0'><b>"+esc(el.nom)+"</b>"
   +(sor?" <small style='color:var(--gris)'>(entrant : "+esc(re.etat||"—")+")</small>":"")
   +" <select onchange=\"edl.pieces["+i+"].elems["+j+"].etat=this.value\">"+opt(el.etat,"— état")+"</select>"
-  +(isCles(p)?" <input placeholder='Nombre' style='width:64px;display:inline-block' value='"+esc(el.nb||"")+"' onchange=\"edl.pieces["+i+"].elems["+j+"].nb=this.value\">":"")
   +" <button class='btn' style='padding:2px 8px"+(el.manq?";background:#dc2626;color:#fff":"")+"' onclick=\"edl.pieces["+i+"].elems["+j+"].manq=!edl.pieces["+i+"].elems["+j+"].manq;render()\">"+(el.manq?"❌ Manquant":"✓ Présent")+"</button>"
   +"<input placeholder='Commentaire…' value='"+String(el.com||"").replace(/'/g,"&#39;")+"' onchange=\"edl.pieces["+i+"].elems["+j+"].com=this.value\"></div>";});
  h+="<button class='btn' style='padding:2px 8px;margin:2px 0' onclick='edlElemAdd("+i+")'>＋ Élément</button>";
  if(sor)h+=" <button class='btn o' style='padding:2px 8px;margin:2px 0' onclick='edlPieceIdem("+i+")'>⚡ Idem entrant — pièce vérifiée</button>";
  return h;}
+function edlCleAdd(pi){const t=prompt("Type de clé (ex : Entrée immeuble, Boîte aux lettres…) :","");if(!t)return;
+ if(!edl.pieces[pi].cles)edl.pieces[pi].cles=[];
+ edl.pieces[pi].cles.push({type:t.trim(),nb:""});render();}
 function edlElemAdd(pi){const n=prompt("Nom de l'élément (ex : Placard, Fenêtre, Interphone…) :","");if(!n)return;
  edl.pieces[pi].elems.push({nom:n.trim(),etat:"",manq:false,com:"",nb:""});render();}
-function edlPieceIdem(i){const p=edl.pieces[i];const rs=p.refSurf||{};
- p.surf={pl:rs.pl||"",mu:rs.mu||"",so:rs.so||""};p.propre=p.refPropre||"";
+function edlPieceIdem(i){const p=edl.pieces[i];
+ p.etat=p.refEtat||p.etat||"";p.rev=p.refRev||p.rev||"";p.propre=p.refPropre||"";
  (p.elems||[]).forEach(function(el,j){const re=(p.refElems||[])[j]||{};el.etat=re.etat||"";el.nb=re.nb||"";el.manq=false;});
+ if(isCles(p)){p.cles=(p.refCles||[]).map(c=>({type:c.type,nb:c.nb})).concat((p.cles||[]).filter(c=>!(p.refCles||[]).some(x=>x.type===c.type)));}
+ if(isCompt(p)){const r=p.refCpt||{};p.cpt=p.cpt||{};["eauEtatS","ballonEtatS"].forEach(function(k){if(r[k.slice(0,-1)]&&!p.cpt[k])p.cpt[k]=r[k.slice(0,-1)];});}
  p.revu=true;render();toast("Pièce « "+p.nom+" » : identique à l'entrée ✓");}
-function edlToutIdem(){edl.pieces.forEach(function(p){if(edl.type==="sortant"){const rs=p.refSurf||{};p.surf={pl:rs.pl||"",mu:rs.mu||"",so:rs.so||""};p.propre=p.refPropre||"";
- (p.elems||[]).forEach(function(el,j){const re=(p.refElems||[])[j]||{};el.etat=re.etat||"";el.nb=re.nb||"";});}p.revu=true;});render();toast("Toutes les pièces vérifiées identiques ✓");}
+function edlToutIdem(){edl.pieces.forEach(function(p){if(edl.type==="sortant"){edlPieceIdemData(p);}});render();toast("Toutes les pièces vérifiées identiques ✓");}
+function edlPieceIdemData(p){
+ p.etat=p.refEtat||p.etat||"";p.rev=p.refRev||p.rev||"";p.propre=p.refPropre||"";
+ (p.elems||[]).forEach(function(el,j){const re=(p.refElems||[])[j]||{};el.etat=re.etat||"";el.nb=re.nb||"";el.manq=false;});
+ if(isCles(p)){p.cles=(p.refCles||[]).map(c=>({type:c.type,nb:c.nb})).concat((p.cles||[]).filter(c=>!(p.refCles||[]).some(x=>x.type===c.type)));}
+ if(isCompt(p)){const r=p.refCpt||{};p.cpt=p.cpt||{};["eauEtatS","ballonEtatS"].forEach(function(k){if(r[k.slice(0,-1)]&&!p.cpt[k])p.cpt[k]=r[k.slice(0,-1)];});}
+ p.revu=true;}
 function edlDiff(p){const ch=[];if(edl.type!=="sortant")return ch;
- const rs=p.refSurf||{};
- [["pl","plafond"],["mu","murs"],["so","sol"]].forEach(function(k){if((rs[k[0]]||"")!==((p.surf||{})[k[0]]||""))ch.push(k[1]+" : "+(rs[k[0]]||"—")+" → "+((p.surf||{})[k[0]]||"—"));});
- if((p.refPropre||"")!==(p.propre||"")&&p.propre)ch.push("propreté : "+(p.refPropre||"—")+" → "+p.propre);
- (p.elems||[]).forEach(function(el,j){const re=(p.refElems||[])[j]||{};
-  if((re.etat||"")!==(el.etat||""))ch.push(el.nom+" : "+(re.etat||"—")+" → "+(el.etat||"—"));
-  if((re.nb||"")!==(el.nb||""))ch.push(el.nom+" : nombre "+(re.nb||"—")+" → "+(el.nb||"—"));
-  if(el.manq)ch.push(el.nom+" : MANQUANT au départ");
-  if(el.com)ch.push(el.nom+" : "+el.com);});
+ if(isCles(p)){(p.refCles||[]).forEach(function(rc){const c=(p.cles||[]).find(x=>x.type===rc.type);const nb=c?c.nb:"";
+   if(String(rc.nb||"")!==String(nb||""))ch.push(rc.type+" : "+(rc.nb||"—")+" clé(s) → "+(nb||"—"));});
+  (p.cles||[]).forEach(function(c){if(!(p.refCles||[]).some(x=>x.type===c.type))ch.push(c.type+" : ajoutée ("+(c.nb||"—")+" clé(s))");});}
+ else if(isCompt(p)){const r=p.refCpt||{},c=p.cpt||{};
+  if(c.eauRelS&&String(r.eauRel||"")!==String(c.eauRelS))ch.push("relevé eau : "+(r.eauRel||"—")+" → "+c.eauRelS+" m³");
+  if(c.eauEtatS&&(r.eauEtat||"")!==c.eauEtatS)ch.push("compteur eau : "+(r.eauEtat||"—")+" → "+c.eauEtatS);
+  if(c.edfHPS)ch.push("index heures pleines : "+(r.edfHP||"—")+" → "+c.edfHPS);
+  if(c.edfHCS)ch.push("index heures creuses : "+(r.edfHC||"—")+" → "+c.edfHCS);
+  if(c.ballonEtatS&&(r.ballonEtat||"")!==c.ballonEtatS)ch.push("ballon : "+(r.ballonEtat||"—")+" → "+c.ballonEtatS);}
+ else{if((p.refEtat||"")!==(p.etat||""))ch.push("état général : "+(p.refEtat||"—")+" → "+(p.etat||"—"));
+  if((p.refRev||"")!==(p.rev||""))ch.push("revêtements : "+(p.refRev||"—")+" → "+(p.rev||"—"));
+  if(p.propre&&(p.refPropre||"")!==p.propre)ch.push("propreté : "+(p.refPropre||"—")+" → "+p.propre);
+  (p.elems||[]).forEach(function(el,j){const re=(p.refElems||[])[j]||{};
+   if((re.etat||"")!==(el.etat||""))ch.push(el.nom+" : "+(re.etat||"—")+" → "+(el.etat||"—"));
+   if(el.manq)ch.push(el.nom+" : MANQUANT au départ");
+   if(el.com)ch.push(el.nom+" : "+el.com);});}
  return ch;}
+function edlMissEnt(p){if(edl.type!=="entrant")return[];const m=[];
+ if(isCles(p)){(p.cles||[]).forEach(c=>{if(!c.nb)m.push(c.type+" : nombre non renseigné");});return m;}
+ if(isCompt(p)){const c=p.cpt||{};if(!c.eauLoc&&!c.eauRel&&!c.edfRef)m.push("compteurs non renseignés");return m;}
+ (p.elems||[]).forEach(e=>{if(!e.etat)m.push(e.nom+" : état non renseigné");});
+ if(!isDivers(p)&&!p.etat)m.push("état général non renseigné");
+ if(!p.propre)m.push("propreté non renseignée");
+ return m;}
+function edlTableHtml(p,type){const sor=(type==="sortant");
+ const dif=(a,b)=>String(a||"")!==String(b||"");
+ const cell=(v,d)=>"<td style='padding:4px 8px;font-size:14px"+(d?";color:#dc2626;font-weight:bold":"")+"'>"+(v||"—")+"</td>";
+ let rows=[];
+ if(isCles(p)){const all=(sor?(p.refCles||[]):[]).concat(p.cles||[]).map(c=>c.type).filter((v,k,a)=>a.indexOf(v)===k);
+  rows=all.map(function(t){const rc=(p.refCles||[]).find(x=>x.type===t),c=(p.cles||[]).find(x=>x.type===t);
+   const nb=c?(c.nb||""):"";const rnb=rc?(rc.nb||""):"";
+   return "<tr><td style='padding:4px 8px;font-size:14px'><b>"+esc(t)+"</b></td>"+(sor?cell(rnb+" clé(s)",dif(rnb,nb)):"")+cell(nb+" clé(s)",sor&&dif(rnb,nb))+"</tr>";});}
+ else if(isCompt(p)){const r=sor?(p.refCpt||{}):{},c=p.cpt||{};
+  const R=(lab,a,b)=>"<tr><td style='padding:4px 8px;font-size:14px'><b>"+lab+"</b></td>"+(sor?cell(a,dif(a,b)):"")+cell(b,sor&&dif(a,b))+"</tr>";
+  rows.push(R("💧 Localisation compteur eau",r.eauLoc,c.eauLoc));
+  rows.push(R("💧 Relevé eau (m³)",r.eauRel,sor?(c.eauRelS||c.eauRel):(c.eauRel||c.eauRelS)));
+  rows.push(R("💧 État compteur eau",r.eauEtat,sor?(c.eauEtatS||c.eauEtat):(c.eauEtat||c.eauEtatS)));
+  rows.push(R("⚡ Réf compteur Linky",r.edfRef,c.edfRef));
+  rows.push(R("⚡ Index heures pleines (kWh)",r.edfHP,sor?(c.edfHPS||c.edfHP):(c.edfHP||c.edfHPS)));
+  rows.push(R("⚡ Index heures creuses (kWh)",r.edfHC,sor?(c.edfHCS||c.edfHC):(c.edfHC||c.edfHCS)));
+  rows.push(R("🔥 Emplacement ballon",r.ballonLoc,c.ballonLoc));
+  rows.push(R("🔥 État ballon",r.ballonEtat,sor?(c.ballonEtatS||c.ballonEtat):(c.ballonEtat||c.ballonEtatS)));}
+ else{if(!isDivers(p)){rows.push("<tr><td style='padding:4px 8px;font-size:14px'><b>État général</b></td>"+(sor?cell(p.refEtat,dif(p.refEtat,p.etat)):"")+cell(p.etat,sor&&dif(p.refEtat,p.etat))+"</tr>");
+   rows.push("<tr><td style='padding:4px 8px;font-size:14px'><b>Revêtements</b></td>"+(sor?cell(p.refRev,dif(p.refRev,p.rev)):"")+cell(p.rev,sor&&dif(p.refRev,p.rev))+"</tr>");}
+  rows.push("<tr><td style='padding:4px 8px;font-size:14px'><b>Propreté</b></td>"+(sor?cell(p.refPropre,dif(p.refPropre,p.propre)):"")+cell(p.propre,sor&&dif(p.refPropre,p.propre))+"</tr>");
+  (p.elems||[]).forEach(function(el,j){const re=sor?((p.refElems||[])[j]||{}):{};
+   const d=sor&&dif(re.etat,el.etat);
+   rows.push("<tr><td style='padding:4px 8px;font-size:14px'><b>"+esc(el.nom)+"</b></td>"+(sor?cell(re.etat,d):"")+cell((el.etat||"—")+(el.manq?" — MANQUANT":"")+(el.com?" · "+esc(el.com):""),d||el.manq)+"</tr>");});}
+ return "<table style='width:100%;border-collapse:collapse;margin-top:6px'><tr style='background:#f1f5f9'><th style='text-align:left;padding:4px 8px'>Info</th>"+(sor?"<th style='text-align:left;padding:4px 8px'>À l'entrée</th>":"")+"<th style='text-align:left;padding:4px 8px'>"+(sor?"Au départ":"Renseigné")+"</th></tr>"+rows.join("")+"</table>";}
 function edlRelectureHtml(){
- let h="<div class='card' style='background:#fff7ed;border:2px solid #f59e0b'><b>🔎 Relecture avec le locataire</b><div style='font-size:12px'>Parcours chaque pièce ensemble avant de signer. <b>Orange</b> = à relire / non renseigné, <b>rouge</b> = différence avec l'EDL entrant (à photographier si besoin).</div>"
+ let h="<div class='card' style='background:#fff7ed;border:2px solid #f59e0b'><b>🔎 Relecture avec le locataire</b><div style='font-size:12px'>Parcours chaque pièce ensemble avant de signer. <b>Orange</b> = à relire / non renseigné, <b>rouge</b> = écart avec l'EDL entrant. Photos de l'entrée et du départ côte à côte.</div>"
  +(edl.type==="sortant"?"<button class='btn o' onclick='edlToutIdem()'>⚡ Tout identique à l'entrée</button>":"")+"</div>";
  edl.pieces.forEach(function(p,i){
-  const isC=isCles(p);
-  const miss=(edl.type==="sortant")?[]:(p.elems||[]).filter(e=>!e.etat).map(e=>e.nom+" : état non renseigné").concat(!isC&&!((p.surf||{}).pl||(p.surf||{}).mu||(p.surf||{}).so)?["revêtements non renseignés"]:[]).concat(!isC&&!p.propre?["propreté non renseignée"]:[]);
+  const miss=edlMissEnt(p);
   const todo=(edl.type==="sortant")?(!p.revu):(miss.length>0);
   const ch=edlDiff(p);
-  h+="<div class='card' style='"+(todo?"border:2px solid #f59e0b;background:#fffbeb":"")+"'><b>"+p.nom+"</b> "+(todo?"<span class='pill w'>⚠ à relire</span>":"<span class='pill ok'>✓ vérifié</span>")
-  +(ch.length?"<div style='margin-top:4px'>"+ch.map(function(c){return "<div style='font-size:12px;color:#b91c1c'>● "+esc(c)+"</div>";}).join("")+"</div>":"")
-  +(miss.length?"<div style='margin-top:4px'>"+miss.map(function(c){return "<div style='font-size:12px;color:#c2410c'>● "+esc(c)+"</div>";}).join("")+"</div>":"")
-  +(edl.type==="sortant"?"<button class='btn' style='padding:2px 8px' onclick='edlPieceIdem("+i+")'>✓ Identique à l'entrée</button>":"")
-  +" <button class='btn gr' style='padding:2px 8px' onclick=\"edl.pieces["+i+"].revu=true;render()\">✓ Vérifié</button></div>";});
+  h+="<div class='card' style='"+(todo?"border:2px solid #f59e0b;background:#fffbeb":"")+"'><b style='font-size:16px'>"+esc(p.nom)+"</b> "+(todo?"<span class='pill w'>⚠ à relire</span>":"<span class='pill ok'>✓ vérifié</span>");
+  if(ch.length)h+="<div style='margin-top:4px'>"+ch.map(function(c){return "<div style='font-size:13px;color:#b91c1c;font-weight:bold'>● "+esc(c)+"</div>";}).join("")+"</div>";
+  h+=edlTableHtml(p,edl.type);
+  if(miss.length)h+="<div style='margin-top:4px'>"+miss.map(function(c){return "<div style='font-size:12px;color:#c2410c'>● "+esc(c)+"</div>";}).join("")+"</div>";
+  const ph=(p.photos||[]),rph=(p.refPhotos||[]);
+  if(edl.type==="sortant"&&rph.length)h+="<div style='margin-top:6px'><small style='color:var(--gris)'>📷 À l'entrée</small><div style='display:grid;grid-template-columns:repeat(3,1fr);gap:6px'>"+rph.map(x=>"<img class='ph' src='"+x+"'>").join("")+"</div></div>";
+  if(ph.length)h+="<div style='margin-top:6px'><small style='color:var(--gris)'>📷 Au départ</small><div style='display:grid;grid-template-columns:repeat(3,1fr);gap:6px'>"+ph.map(x=>"<img class='ph' src='"+x+"'>").join("")+"</div></div>";
+  h+="<div style='margin-top:6px'>"+(edl.type==="sortant"?"<button class='btn' style='padding:2px 8px' onclick='edlPieceIdem("+i+")'>✓ Identique à l'entrée</button>":"")
+  +" <button class='btn gr' style='padding:2px 8px' onclick=\"edl.pieces["+i+"].revu=true;render()\">✓ Vérifié</button></div></div>";});
  return h;}
 function edlHtml(){
  const b=DB.biens.find(x=>x.id===edl.bien);
@@ -916,10 +1012,10 @@ function edlHtml(){
  let h=`<button class="ret" onclick="go('bien')">← ${b.nom}</button>
  <div class="card"><b>État des lieux ${edl.type==="entrant"?"ENTRANT":"SORTANT"}</b> — ${b.nom}
   <div style="font-size:12px;color:var(--gris)">Locataire : ${edl.loc||"—"} · ${fmtD(edl.date)} · opérateur : ${user.nom}</div>
-  ${edl.type==="sortant"?`<div style="font-size:11px;color:var(--orange);margin-top:4px">Pré-rempli à l'identique de l'EDL entrant : ne change que les différences, puis relis avec le locataire.</div>`:""}
+  ${edl.type==="sortant"?`<div style="font-size:11px;color:var(--orange);margin-top:4px">Pré-rempli à l'identique de l'EDL entrant : ne change que les écarts, puis relis avec le locataire.</div>`:""}
   <div style="margin-top:6px">${phB("saisie","1️⃣ Pièces")} ${phB("relecture","2️⃣ Relecture")} ${phB("sig","3️⃣ Signatures")}</div></div>`;
  if(edl.phase==="saisie"){
-  h+=edl.pieces.map((p,i)=>`<div class="card"><b>${p.nom}${isCles(p)?" <small style='color:var(--gris)'>(types de clés · nombre)</small>":""}</b>
+  h+=edl.pieces.map((p,i)=>`<div class="card"><b style="font-size:16px">${p.nom}${isCles(p)?" <small style='color:var(--gris)'>(types de clés · nombre)</small>":isCompt(p)?" <small style='color:var(--gris)'>(eau · électricité · eau chaude)</small>":""}</b>
    ${edlStructHtml(p,i)}
   <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0">
   ${p.photos.map(ph2=>`<img class="ph" src="${ph2}">`).join("")||"<div style='font-size:11px;color:#94a3b8;grid-column:span 3'>Aucune photo</div>"}</div>
@@ -931,7 +1027,7 @@ function edlHtml(){
   <button class="btn grand" onclick="edl.phase='saisie';render()">← Retour aux pièces</button>`;}
  else{
   h+=`<div class="card"><b>✍️ Mentions et signatures</b>
-  <label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:400;font-size:13px"><input type="checkbox" style="width:20px;height:20px" ${edl.cert?"checked":""} onchange="edl.cert=this.checked"> Certifié exact à <input style="width:110px" value="${esc(edl.lieu||"Toulon")}" onchange="edl.lieu=this.value">, le ${fmtD(edl.date)} à <input style="width:70px" value="${esc(edl.heure||"")}" onchange="edl.heure=this.value"></label>
+  <label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:400;font-size:13px"><input type="checkbox" style="width:20px;height:20px" ${edl.cert?"checked":""} onchange="edl.cert=this.checked"> Certifié exact à <input style="width:110px" value="${esc(edl.lieu||"Toulon")}" onchange="edl.lieu=this.value">, le ${fmtD(edl.date)} à <select style="width:90px" onchange="edl.heure=this.value">${heureOptions().map(o=>"<option"+(o===edl.heure?" selected":"")+">"+o+"</option>").join("")}</select></label>
   <label>Bailleur — nom et prénom (modifiable)</label><input value="${esc(edl.nomB||"")}" onchange="edl.nomB=this.value">
   <canvas id="sc2" width="300" height="120" style="width:100%;border:2px dashed #94a3b8;border-radius:10px;background:#fff;touch-action:none"></canvas>
   <label>Locataire — nom et prénom (modifiable)</label><input value="${esc(edl.nomL||"")}" onchange="edl.nomL=this.value">
@@ -942,6 +1038,7 @@ function edlHtml(){
   <button class="btn g grand" onclick="valideEDL()">✅ Terminer et générer le document</button>
   <button class="btn grand" onclick="edl.phase='relecture';render()">← Retour à la relecture</button>`;}
  return h;}
+
 function edlRefHtml(){
  const b=DB.biens.find(x=>x.id===bienId),r=b.edlRef;
  let h=`<button class="ret" onclick="go('bien')">← ${b.nom}</button>
@@ -986,7 +1083,7 @@ function edlSigClear(){window.__sigKeep=null;edl.sig=null;edl.sig2=null;initSig(
 function valideEDL(){
  if(!edl.cert){toast("⚠️ Coche d'abord « Certifié exact… »");return;}
  if(!edl.sig||!edl.sig2){toast("⚠️ Capturer les deux signatures (bailleur + locataire)");return;}
- edl.horodatage=new Date().toISOString();edl.pieces=edl.pieces.filter(p=>p.photos.length||p.obs||(p.elems||[]).some(e=>e.etat||e.manq||e.com||e.nb)||((p.surf||{}).pl||(p.surf||{}).mu||(p.surf||{}).so)||p.propre);
+ edl.horodatage=new Date().toISOString();edl.pieces=edl.pieces.filter(p=>p.photos.length||p.obs||(p.elems||[]).some(e=>e.etat||e.manq||e.com||e.nb)||(p.cles||[]).some(c=>c.type&&c.nb)||(p.cpt&&Object.keys(p.cpt).some(k=>p.cpt[k]))||p.etat||p.rev||p.propre);
  DB.edls.push(edl);save();if(localStorage.getItem("dbx_token"))edlDbxUpload(edl);
  view="edldoc";render();}
 function edlDocHtml(){
@@ -1232,31 +1329,19 @@ function docWordQuit(){
  const corps="<h3>Quittance de loyer — "+q.mois+"</h3><p>Je soussigné, "+(DB.proprio||"le bailleur")+", propriétaire du logement situé "+(b.adresse||b.nom)+" ("+b.nom+"),<br>déclare avoir reçu de "+(q.loc||"—")+" la somme de <b>"+eur(q.montant)+"</b> (montant total"+(det?" : "+det:"")+"),<br>au titre du loyer et des charges du mois de "+q.mois+", et lui en donne quittance,<br>sous réserve de tous mes droits.</p><p>Quittance établie le "+new Date().toLocaleDateString("fr-FR")+".</p>";
  docWord(nomF,corps);}
 function edlCorps(e){const b=DB.biens.find(x=>x.id===e.bien)||{};
+ const sor=(e.type==="sortant");
  let h="<h3>État des lieux "+e.type+" — "+b.nom+"</h3><p><b>Adresse :</b> "+(b.adresse||"—")+"<br><b>Locataire :</b> "+esc(e.nomL||e.loc||"—")+"<br><b>Bailleur :</b> "+esc(e.nomB||DB.proprio||"—")+"<br><b>Date :</b> "+fmtD(e.date)+(e.heure?" à "+esc(e.heure):"")+"</p>";
  h+="<p style='font-size:11px'>État des lieux contradictoire établi conformément à l'article 3 de la loi n°89-462 du 6 juillet 1989, à annexer au contrat de location. Échelle des états : EN (état neuf), BE (bon état), EU (état d'usage), ME (mauvais état). En cas de désaccord, chaque partie peut compléter le document dans un délai de 7 jours.</p>";
- const sor=e.type==="sortant";
  (e.pieces||[]).forEach(function(p){
-  h+="<h4>"+esc(p.nom)+"</h4>";
-  const isC=isCles(p);
-  if(sor){const rs=p.refSurf||{};
-   h+="<table border='1' cellspacing='0' cellpadding='4' style='border-collapse:collapse;font-size:11px'><tr><th>Point contrôlé</th><th>À l'entrée</th><th>Au départ</th><th>Observations</th></tr>";
-   const row=function(lab,ref,out,com){const diff=(String(ref||"")!==String(out||""));
-    h+="<tr><td>"+lab+"</td><td>"+(ref||"—")+"</td><td style='color:"+(diff?"#dc2626":"inherit")+"'>"+(out||"—")+(diff?" <b>(CHANGÉ)</b>":" (identique)")+"</td><td>"+(com||"")+"</td></tr>";};
-   if(!isC){row("Plafond",rs.pl,(p.surf||{}).pl,"");row("Murs (peinture…)",rs.mu,(p.surf||{}).mu,"");row("Sol",rs.so,(p.surf||{}).so,"");row("Propreté",p.refPropre,p.propre,"");}
-   (p.elems||[]).forEach(function(el,j){const re=(p.refElems||[])[j]||{};
-    row(esc(el.nom)+(isC?" (clés)":""),re.etat,el.etat,((re.nb||"")!==(el.nb||"")&&isC)?"nombre : "+(re.nb||"—")+" → <b>"+(el.nb||"—")+"</b>":""+(el.manq?"<b style='color:#dc2626'>MANQUANT au départ</b>":"")+(el.com?" "+esc(el.com):""));});
-   h+="</table>";}
-  else{
-   if(!isC&&p.surf&&(p.surf.pl||p.surf.mu||p.surf.so))h+="<p><b>Revêtements :</b> plafond "+(p.surf.pl||"—")+" · murs "+(p.surf.mu||"—")+" · sol "+(p.surf.so||"—")+(p.propre?" · <b>propreté : "+p.propre+"</b>":"")+"</p>";
-   const els=(p.elems||[]).filter(function(el){return el.etat||el.com||el.manq||el.nb;});
-   if(els.length){h+="<table border='1' cellspacing='0' cellpadding='4' style='border-collapse:collapse;font-size:11px'><tr><th>Élément</th><th>État</th><th>Nombre</th><th>Présence</th><th>Commentaire</th></tr>";
-    els.forEach(function(el){h+="<tr><td>"+esc(el.nom)+"</td><td>"+(el.etat||"—")+"</td><td>"+esc(el.nb||"—")+"</td><td>"+(el.manq?"<b style='color:#dc2626'>MANQUANT</b>":"présent")+"</td><td>"+esc(el.com||"")+"</td></tr>";});
-    h+="</table>";}}
-  h+="<p>"+esc(p.obs||"")+"</p>"+(p.photos||[]).map(function(x){return "<img src='"+x+"' style='max-width:300px'>";}).join("");});
+  h+="<h4>"+esc(p.nom)+"</h4>"+edlTableHtml(p,e.type);
+  if(sor&&(p.refPhotos||[]).length)h+="<p style='font-size:10px'><i>Photos à l'entrée :</i></p>"+(p.refPhotos||[]).map(function(x){return "<img src='"+x+"' style='max-width:200px'>";}).join("");
+  if((p.photos||[]).length)h+="<p style='font-size:10px'><i>Photos "+(sor?"au départ":"")+" :</i></p>"+(p.photos||[]).map(function(x){return "<img src='"+x+"' style='max-width:200px'>";}).join("");
+  if(p.obs)h+="<p style='font-size:11px'>Observations : "+esc(p.obs)+"</p>";});
  if(sor)h+="<p style='font-size:11px'>Le locataire sortant est informé que les dégradations ou défauts d'entretien constatés peuvent relever de sa responsabilité après comparaison avec l'état des lieux d'entrée, et que les indemnités correspondantes peuvent être imputées sur le dépôt de garantie (loyers, charges et réparations locatives déduits le cas échéant).</p>";
  h+="<p>Fait à "+esc(e.lieu||((b.adresse||"—").split(",").pop()||"—"))+", le "+fmtD(e.date)+(e.heure?" à "+esc(e.heure):"")+", en deux exemplaires, chaque partie reconnaissant le présent état des lieux exact et recevant un exemplaire (transmission par e-mail au format PDF ou par courrier sur demande).</p>";
  h+="<table style='width:100%'><tr><td style='width:50%;vertical-align:top'><b>"+esc(e.nomB||DB.proprio||"Le bailleur")+"</b><br><small>Signature précédée de la mention « Certifié exact"+(e.lieu?" à "+esc(e.lieu):"")+", le "+fmtD(e.date)+(e.heure?" à "+esc(e.heure):"")+" »</small><br>"+(e.sig2?"<img src='"+e.sig2+"' style='max-width:200px'>":"")+"</td><td style='vertical-align:top'><b>"+esc(e.nomL||e.loc||"Le locataire")+"</b><br><small>Signature précédée de la mention « Certifié exact"+(e.lieu?" à "+esc(e.lieu):"")+", le "+fmtD(e.date)+(e.heure?" à "+esc(e.heure):"")+" »</small><br>"+(e.sig?"<img src='"+e.sig+"' style='max-width:200px'>":"")+"</td></tr></table>";
  return {nom:"EDL_"+e.type+"_"+(b.nom||"logement")+"_"+(e.date||""),corps:h};}
+
 function docWordEDL(){const d=edlCorps(edl);docWord(d.nom,d.corps);}
 async function edlDbxUpload(e){if(!dbxTok()){toast("\u26A0\uFE0F Dropbox non configur\u00E9 (R\u00E9glages)");return;}
  try{const d=edlCorps(e),nom=d.nom.replace(/[^\w\-]+/g,"_")+".doc";
