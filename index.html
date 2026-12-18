@@ -54,7 +54,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.12.8";
+const VERSION="0.12.9";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -170,16 +170,31 @@ function syndicModal(id){
  let h='<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">🏢 Syndic</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>';
  if(s.nom){h+='<div class="kv"><span>Nom</span><span style="font-weight:400">'+esc(s.nom)+'</span></div><div class="kv"><span>Contact</span><span style="font-weight:400">'+esc(s.contact)+'</span></div>'+(s.adresse?'<div class="kv"><span>Adresse</span><span style="font-weight:400;font-size:11px">'+esc(s.adresse)+'</span></div>':"");
   if(s.tel)h+='<a class="btn g" href="tel:'+String(s.tel).replace(/\s/g,"")+'">📞 '+esc(s.tel)+'</a>';
-  if(s.mail)h+='<a class="btn" href="mailto:'+s.mail+'">✉️ Mailer</a>';}
+  if(s.mail)h+='<a class="btn" href="mailto:'+s.mail+'">✉️ Mailer</a>';
+  if(s.site)h+='<a class="btn" href="'+esc(s.site)+'" target="_blank">🌐 '+esc(s.site)+'</a>';
+  if(s.rcs)h+='<div class="kv"><span>RCS / Siret</span><span style="font-weight:400;font-size:11px">'+esc(s.rcs)+'</span></div>';
+  if(s.refCopro)h+='<div class="kv"><span>Copropriété</span><span style="font-weight:400;font-size:11px">'+esc(s.refCopro)+'</span></div>';
+  if(s.refLot)h+='<div class="kv"><span>Lot</span><span style="font-weight:400">'+esc(s.refLot)+(s.tant?' · '+esc(s.tant):'')+'</span></div>';
+  if(s.refDossier)h+='<div class="kv"><span>Réf. dossier / gérance</span><span style="font-weight:400">'+esc(s.refDossier)+'</span></div>';
+  if(s.login)h+='<div class="kv"><span>Login espace client</span><span style="font-weight:400">'+esc(s.login)+'</span></div>';
+  [['compta','Comptable'],['resp','Responsable']].forEach(function(p){const val=s[p[0]];if(!val)return;const tel=(String(val).match(/0[\d\s.]{8,}/)||[])[0];
+   h+='<div class="kv"><span>'+p[1]+'</span><span style="font-weight:400">'+esc(val)+(tel?' <a href="tel:'+tel.replace(/\s/g,"")+'">📞</a>':'')+'</span></div>';});
+  if(s.iban){const ib=String(s.iban).replace(/\s/g,"");h+='<div class="kv"><span>IBAN</span><span style="font-weight:400;font-size:11px">'+esc(s.iban)+' <button class="btn" style="padding:2px 6px" onclick="cpTxt(&quot;'+ib+'&quot;)">⧉</button></span></div>';}
+  if(s.bic)h+='<div class="kv"><span>BIC</span><span style="font-weight:400;font-size:11px">'+esc(s.bic)+'</span></div>';}
  else{h+='<div style="font-size:13px;color:var(--gris);margin:8px 0">Aucun syndic enregistré pour ce logement.</div>';}
- h+='<h3>'+(s.nom?"Modifier":"Ajouter")+'</h3>'+fld("Nom du syndic",s.nom,"sf_nom")+fld("Personne de contact",s.contact,"sf_ct")+fld("Téléphone",s.tel,"sf_tel")+fld("Email",s.mail,"sf_mail")+fld("Adresse",s.adresse,"sf_ad")+'<button class="btn g grand" onclick="syndicSave(\''+id+'\')">💾 Enregistrer</button>';
+ h+='<h3>'+(s.nom?"Modifier":"Ajouter")+'</h3>'+fld("Nom du syndic",s.nom,"sf_nom")+fld("Personne de contact",s.contact,"sf_ct")+fld("Téléphone",s.tel,"sf_tel")+fld("Email",s.mail,"sf_mail")+fld("Adresse",s.adresse,"sf_ad")
+  +fld("Site web",s.site,"sf_si")+fld("RCS / Siret",s.rcs,"sf_rc")+fld("Réf. copropriété",s.refCopro,"sf_cp")+fld("Réf. lot",s.refLot,"sf_lo")+fld("Tantièmes (ex : 208/1000)",s.tant,"sf_ta")+fld("Réf. dossier / gérance",s.refDossier,"sf_do")+fld("Login espace client",s.login,"sf_lg")
+  +"<h3>Règlement</h3>"+fld("IBAN de la copropriété",s.iban,"sf_ib")+fld("BIC",s.bic,"sf_bi")
+  +"<h3>Interlocuteurs</h3>"+fld("Comptable (nom · tél)",s.compta,"sf_co")+fld("Responsable (nom · tél)",s.resp,"sf_re")
+  +'<button class="btn g grand" onclick="syndicSave(\''+id+'\')">💾 Enregistrer</button>';
  openModal(h);}
 function syndicSave(id){
  const v=k=>{const e=document.getElementById(k);return e?e.value.trim():"";};
  const b=DB.biens.find(x=>x.id===id);
  const nom=v("sf_nom");
- b.syndic=nom?{nom:nom,contact:v("sf_ct"),tel:v("sf_tel"),mail:v("sf_mail"),adresse:v("sf_ad")}:null;
+ b.syndic=nom?{nom:nom,contact:v("sf_ct"),tel:v("sf_tel"),mail:v("sf_mail"),adresse:v("sf_ad"),site:v("sf_si"),rcs:v("sf_rc"),refCopro:v("sf_cp"),refLot:v("sf_lo"),tant:v("sf_ta"),refDossier:v("sf_do"),login:v("sf_lg"),iban:v("sf_ib"),bic:v("sf_bi"),compta:v("sf_co"),resp:v("sf_re")}:null;
  save();closeModal();render();toast("Syndic enregistré ✓");}
+function cpTxt(t){try{navigator.clipboard.writeText(String(t)).then(function(){toast("📋 Copié");},function(){toast("Copie impossible — sélectionne manuellement");});}catch(e){toast("Copie impossible — sélectionne manuellement");}}
 function locModal(bid){
  const b=DB.biens.find(x=>x.id===bid);
  const ls=DB.locataires.filter(l=>l.bienId===bid);
