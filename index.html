@@ -71,7 +71,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.14.4";
+const VERSION="0.14.5";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -880,6 +880,24 @@ function isCles(p){return /cl[\u00e9e]/i.test(p.nom||"");}
 function isCompt(p){return /compteur/i.test(p.nom||"");}
 function isDivers(p){return /divers/i.test(p.nom||"");}
 function isClesNom(n){return /cl[\u00e9e]/i.test(n||"");}
+function isComptNom(n){return /compteur/i.test(n||"");}
+function cptKey(lab){const k=(lab||"").toLowerCase();
+ if(/relev[ée]e?/.test(k)&&/sort/.test(k))return "eauRelS";
+ if(/s[ée]rie/.test(k)&&/eau/.test(k))return "eauSerie";
+ if(/localisation/.test(k))return "eauLoc";
+ if(/relev[ée]/.test(k))return "eauRel";
+ if(/fonctionnement/.test(k)&&/eau/.test(k))return "eauFonct";
+ if(/[ée]tat/.test(k)&&/eau/.test(k))return "eauEtat";
+ if(/linky|prm/.test(k))return "edfRef";
+ if(/pleine/.test(k))return "edfHP";
+ if(/creuse/.test(k))return "edfHC";
+ if(/[ée]tat/.test(k)&&/[ée]lec/.test(k))return "edfEtat";
+ if(/fonctionnement/.test(k)&&/[ée]lec/.test(k))return "edfFonct";
+ if(/type/.test(k))return "ballonType";
+ if(/emplacement/.test(k))return "ballonLoc";
+ if(/[ée]tat/.test(k))return "ballonEtat";
+ if(/fonctionnement/.test(k))return "ballonFonct";
+ return null;}
 function pEtat(p){return p.etat||(p.surf&&[p.surf.pl,p.surf.mu,p.surf.so].filter(Boolean).join(" · "))||"";}
 function pRev(p){return p.rev||"";}
 function vueEDL(bid,type){
@@ -887,13 +905,23 @@ function vueEDL(bid,type){
  const entrant=DB.edls.filter(e=>e.bien===bid&&e.type==="entrant").slice(-1)[0];
  const ref=b.edlRef;
  edl={bien:bid,type,loc:b.loc,date:new Date().toISOString().slice(0,10),phase:"saisie",cert:false,lieu:"Toulon",heure:quartHeure(),nomB:(DB.proprio||""),nomL:(b.loc||""),
-  pieces:(ref?ref.sections.map(s=>({nom:s.nom,lignes:s.lignes})):PIECES.map(p=>({nom:p,lignes:null}))).map(p=>({
-   nom:p.nom,photos:[],obs:(type==="entrant"&&p.lignes)?p.lignes.join("\n"):"",refObs:p.lignes?{obs:p.lignes.join("\n")}:null,
-   elems:(p.lignes||[]).map(li=>({nom:li,etat:"",manq:false,com:"",nb:""})),
-   etat:"",rev:"",propre:"",revu:false,
-   cles:isClesNom(p.nom)?(p.lignes||[]).map(li=>({type:li,nb:"",com:""})):[],
-   cpt:{}
-  })),sig:null,sig2:null};
+  pieces:(ref?ref.sections.map(s=>({nom:s.nom,lignes:s.lignes})):PIECES.map(p=>({nom:p,lignes:null}))).map(function(p){
+   const cle=isClesNom(p.nom),cS=isComptNom(p.nom);const meta={etat:"",rev:"",prop:""};
+   const rl=[],rc=[],rk={};
+   (p.lignes||[]).forEach(function(li){const q=(li||"").split("|").map(function(x){return x.trim();});
+    if(cS){const k=cptKey(q[0]);if(k)rk[k]=q[1]||"";return;}
+    if(cle){rc.push({type:q[0]||li,nb:q[1]||"",com:q[2]||""});return;}
+    const q0=(q[0]||"").toLowerCase();
+    if((q0==="etat"||q0==="état"||q0==="état général")&&/^(en|be|eu|me)$/i.test(q[1]||"")){meta.etat=q[1].toUpperCase();return;}
+    if(/^rev[êe]tements?$/.test(q0)&&q[1]){meta.rev=q[1];return;}
+    if(q0==="propreté"&&q[1]){meta.prop=q[1];return;}
+    rl.push({nom:q[0]||li,etat:/^(en|be|eu|me)$/i.test(q[1]||"")?q[1].toUpperCase():"",nb:q[2]||"",com:q[3]||""});});
+   return {nom:p.nom,photos:[],obs:(type==="entrant"&&p.lignes)?p.lignes.join("\n"):"",refObs:p.lignes?{obs:p.lignes.join("\n")}:null,
+    elems:rl.map(function(x){return {nom:x.nom,etat:x.etat,manq:false,com:x.com,nb:x.nb};}),
+    etat:"",rev:"",propre:"",revu:false,
+    cles:rc,cpt:cS?rk:{},
+    refElems:rl,refCles:rc,refCpt:cS?rk:{},refEtat:meta.etat,refRev:meta.rev,refPropre:meta.prop};
+  }),sig:null,sig2:null};
  if(entrant){edl.pieces.forEach(p=>{const q=(entrant.pieces||[]).find(x=>x.nom===p.nom);if(q){
   p.refObs=q;p.refPhotos=q.photos||[];p.refElems=q.elems||[];p.refPropre=q.propre||"";
   p.refEtat=pEtat(q);p.refRev=q.rev||"";
@@ -903,6 +931,11 @@ function vueEDL(bid,type){
    p.cles=p.refCles.map(c=>({type:c.type,nb:c.nb,com:c.com||""})).concat((p.cles||[]).filter(c=>!p.refCles.some(x=>x.type===c.type)));
    p.cpt=Object.assign({},q.cpt||{});
    (p.elems||[]).forEach(function(el,j){const re=(q.elems||[])[j]||{};el.etat=re.etat||"";el.nb=re.nb||"";});}}});}
+ if(type==="sortant"&&!entrant){edl.pieces.forEach(p=>{
+   p.etat=p.refEtat||"";p.rev=p.refRev||"";p.propre=p.refPropre||"";
+   if(p.refCles&&p.refCles.length)p.cles=p.refCles.map(function(c){return {type:c.type,nb:c.nb,com:c.com||""};});
+   if(p.refCpt&&Object.keys(p.refCpt).length)p.cpt=Object.assign({},p.refCpt);
+   (p.elems||[]).forEach(function(el,j){const re=(p.refElems||[])[j]||{};el.etat=re.etat||"";el.nb=re.nb||"";el.com=re.com||"";});});}
  view="edl";render();}
 function quartHeure(){const d=new Date();let hh=d.getHours(),mm=Math.round(d.getMinutes()/15)*15;if(mm===60){mm=0;hh=(hh+1)%24;}return String(hh).padStart(2,"0")+"h"+String(mm).padStart(2,"0");}
 function heureOptions(){const o=[];for(let hh=0;hh<24;hh++)for(let mm=0;mm<60;mm+=15)o.push(String(hh).padStart(2,"0")+"h"+String(mm).padStart(2,"0"));return o;}
@@ -1109,7 +1142,7 @@ function edlRefEditHtml(){
  const txt=r?r.sections.map(s=>s.nom+"\n"+s.lignes.join("\n")).join("\n\n"):"";
  return `<button class="ret" onclick="go('bien')">← ${b.nom}</button>
  <div class="card"><b>✎ EDL entrant de référence</b>
- <div style="font-size:12px;color:var(--gris)">Une ligne par élément, dans l'ordre de la visite. Une ligne vide sépare deux pièces ; la première ligne de chaque bloc est le nom de la pièce.</div>
+ <div style="font-size:12px;color:var(--gris)">Une ligne par élément, dans l'ordre de la visite. Une ligne vide sépare deux pièces ; la première ligne de chaque bloc est le nom de la pièce.<br>Format enrichi : <b>Nom | état | nombre | commentaire</b> (état EN/BE/EU/ME, champs facultatifs). Lignes spéciales : <b>État | BE</b>, <b>Revêtements | …</b>, <b>Propreté | Bonne</b>. Section <b>Clés</b> : <b>Type de clé | nombre</b>. Section <b>Compteurs</b> : <b>Champ | valeur</b> (N° série eau, Localisation compteur, Relevé eau, Fonctionnement eau, Réf Linky, Heures pleines, Heures creuses, État élec, Fonctionnement élec, Type ballon, Emplacement ballon, État ballon, Fonctionnement ballon).</div>
  <label>Date de l'EDL entrant</label>
  <input type="date" id="refDate" value="${r&&r.date||''}">
  <textarea id="refTxt" rows="14">${txt.replace(/</g,"&lt;")}</textarea>
