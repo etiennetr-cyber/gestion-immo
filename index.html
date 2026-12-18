@@ -71,7 +71,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.14.7";
+const VERSION="0.14.8";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -644,7 +644,7 @@ async function dbxPull(){if(!dbxTok()&&!dbxRefreshTok()){toast("\u26A0\uFE0F Dro
   const d=JSON.parse(src.t);
   if(!d.biens||!d.recettes){toast("\u26A0\uFE0F Fichier invalide");return;}
   if(!confirm("Remplacer la base locale par la version Dropbox (\u00AB "+src.nom+" \u00BB, "+d.biens.length+" biens) ?"))return;
-  const cf=DB.dbx;DB=Object.assign({},d);if(cf)DB.dbx=cf;save();render();
+  const cf=DB.dbx,synLoc=DB.syndics;DB=Object.assign({},d);if(cf)DB.dbx=cf;if((!DB.syndics||!DB.syndics.length)&&synLoc&&synLoc.length){DB.syndics=synLoc;}save();render();
   if(src.sm)localStorage.setItem("dbx_last_pull",src.sm);
   else{try{const m3=await dbxReq("https://api.dropboxapi.com/2/files/get_metadata",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:dbxPath(src.nom)})});if(m3&&m3.ok){const sm3=(JSON.parse(await m3.text())).server_modified||null;if(sm3)localStorage.setItem("dbx_last_pull",sm3);}}catch(e4){}}
   toast("\u2B07\uFE0F Base r\u00E9cup\u00E9r\u00E9e : \u00AB "+src.nom+" \u00BB \u2713"+(src.note?" ("+src.note+")":""));
@@ -1514,6 +1514,7 @@ function bilanHtml(db){
  +'<div class="kv"><span>Locataires</span><span>'+(db.locataires||[]).length+'</span></div>'
  +'<div class="kv"><span>Travaux</span><span>'+(db.travaux||[]).length+'</span></div>'
  +'<div class="kv"><span>EDL réalisés</span><span>'+(db.edls||[]).length+'</span></div>'
+ +'<div class="kv"><span>Syndics (annuaire)</span><span>'+(db.syndics||[]).length+((db.syndics||[]).length?' — '+db.syndics.map(x=>esc(x.nom)).join(', '):'')+'</span></div>'
  +'<div class="kv"><span>Notes</span><span>'+(db.notes||[]).length+'</span></div>'
  +'<div class="kv"><span>Déroulés EDL de référence</span><span>'+edlRef.length+" / "+by.length+'</span></div>'
  +(edlRef.length?'<div style="font-size:11px;color:var(--gris);margin:4px 0">'+edlRef.map(x=>"📖 "+esc(x)).join("<br>")+'</div>':"")
@@ -1537,7 +1538,7 @@ function doImportMode(fusion){const j=pendingImport;if(!j)return;
   if(!DB.notes)DB.notes=[];(j.notes||[]).forEach(x=>{if(!DB.notes.some(n=>JSON.stringify(n)===JSON.stringify(x)))DB.notes.push(x);});
   if(!DB.modeles)DB.modeles=[];(j.modeles||[]).forEach(x=>{if(!DB.modeles.some(mo=>mo.id===x.id))DB.modeles.push(x);});
   if(!DB.releves)DB.releves=[];(j.releves||[]).forEach(x=>{if(!DB.releves.some(rl=>rl.bien===x.bien&&rl.compteur===x.compteur&&rl.date===x.date))DB.releves.push(x);});
-  if(!DB.actions)DB.actions=[];(j.actions||[]).forEach(x=>{if(!DB.actions.some(ac=>ac.bien===x.bien&&(ac.num===x.num||ac.libelle===x.libelle)))DB.actions.push(x);});if(!DB.demandes)DB.demandes=[];(j.demandes||[]).forEach(x=>{if(!DB.demandes.some(d2=>d2.bien===x.bien&&d2.sujet===x.sujet&&d2.date===x.date))DB.demandes.push(x);});if(!DB.appels)DB.appels=[];if(!DB.syndics)DB.syndics=SYNDICS_SEED.map(x=>({...x,contacts:(x.contacts||[]).map(c=>({...c}))}));(j.appels||[]).forEach(x=>{if(!DB.appels.some(y=>(y.biens||[]).join("|")===(x.biens||[]).join("|")&&y.titre===x.titre&&String(y.limite||"")===String(x.limite||"")))DB.appels.push(x);});
+  if(!DB.actions)DB.actions=[];(j.actions||[]).forEach(x=>{if(!DB.actions.some(ac=>ac.bien===x.bien&&(ac.num===x.num||ac.libelle===x.libelle)))DB.actions.push(x);});if(!DB.demandes)DB.demandes=[];(j.demandes||[]).forEach(x=>{if(!DB.demandes.some(d2=>d2.bien===x.bien&&d2.sujet===x.sujet&&d2.date===x.date))DB.demandes.push(x);});if(!DB.appels)DB.appels=[];if(!DB.syndics)DB.syndics=SYNDICS_SEED.map(x=>({...x,contacts:(x.contacts||[]).map(c=>({...c}))}));(j.syndics||[]).forEach(x=>{if(!DB.syndics.some(y=>y.nom===x.nom))DB.syndics.push(x);});(j.appels||[]).forEach(x=>{if(!DB.appels.some(y=>(y.biens||[]).join("|")===(x.biens||[]).join("|")&&y.titre===x.titre&&String(y.limite||"")===String(x.limite||"")))DB.appels.push(x);});
   toast("Fusion effectuée ✓ (données ajoutées sans doublons)");
  }else{DB=j;if(!DB.edls)DB.edls=[];if(!DB.locataires)DB.locataires=[];if(!DB.modeles)DB.modeles=[];if(!DB.releves)DB.releves=[];if(!DB.actions)DB.actions=[];if(!DB.demandes)DB.demandes=[];if(!DB.appels)DB.appels=[];if(!DB.syndics)DB.syndics=SYNDICS_SEED.map(x=>({...x,contacts:(x.contacts||[]).map(c=>({...c}))}));toast("Base remplacée ✓ (exemple fictif supprimé)");}
  pendingImport=null;save();closeModal();view="accueil";render();}
