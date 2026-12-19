@@ -71,7 +71,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.14.9";
+const VERSION="0.14.10";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -1587,7 +1587,7 @@ function render(){
  else if(view==="edlref")h+=edlRefHtml();
  else if(view==="edlrefedit")h+=edlRefEditHtml();
  else if(view==="appf")h+=appFHtml();
- else if(view==="admin")h+=adminHtml();
+ else if(view==="admin")h+='<div style="text-align:right;font-size:11px;color:var(--gris);margin:2px 0 6px">Version '+VERSION+' · <a href="https://etiennetr-cyber.github.io/gestion-immo/" onclick="location.reload(true);return false" style="color:inherit">recharger</a></div>'+adminHtml();
  if(view==="edl"){["sc","sc2"].forEach(function(cid){const c=document.getElementById(cid);if(c&&c.__dirty){window.__sigKeep=window.__sigKeep||{};window.__sigKeep[cid]=c.toDataURL("image/png");}});}
  h+=`</main>`;$().innerHTML=h;
  if(view==="edl"&&document.getElementById("sc"))initSig();}
