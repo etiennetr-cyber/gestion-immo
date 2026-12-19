@@ -71,7 +71,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.14.8";
+const VERSION="0.14.9";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -563,7 +563,7 @@ async function dbxChallenge(v){const d=await crypto.subtle.digest("SHA-256",new 
 function dbxVerifier(){return dbxB64u(crypto.getRandomValues(new Uint8Array(32)));}
 async function dbxAuthorize(){const ck=dbxClientId();
  if(!ck){toast("\u26A0\uFE0F Renseigne d'abord la cl\u00E9 de l'application (App key)");return;}
- const v=dbxVerifier();localStorage.setItem("dbx_pkce",v);
+ const v=dbxVerifier();localStorage.setItem("dbx_pkce",v);localStorage.removeItem("dbx_token");localStorage.removeItem("dbx_refresh");
  const ch=await dbxChallenge(v);
  window.location.href="https://www.dropbox.com/oauth2/authorize?client_id="+encodeURIComponent(ck)+"&response_type=code&redirect_uri="+encodeURIComponent(dbxRedirect())+"&code_challenge="+ch+"&code_challenge_method=S256&token_access_type=offline";}
 async function dbxTokenReq(params){const ck=dbxClientId();
@@ -575,15 +575,14 @@ async function dbxTokenReq(params){const ck=dbxClientId();
  if(j.expires_in)localStorage.setItem("dbx_exp",String(Date.now()+(j.expires_in-120)*1000));
  return j;}
 async function dbxOauthCallback(){const q=new URLSearchParams(window.location.search);
- if(!q.get("code"))return false;
+ if(!q.get("code")){if(q.get("error")){if(window.history&&window.history.replaceState)window.history.replaceState(null,"",window.location.pathname);toast("\u26A0\uFE0F Dropbox a refus\u00E9 la connexion : "+(q.get("error_description")||q.get("error"))+" \u2014 v\u00E9rifie l\u2019URL de l\u2019appli et le redirect URI dans la console Dropbox");}return false;}
  if(window.history&&window.history.replaceState)window.history.replaceState(null,"",window.location.pathname);
  const v=localStorage.getItem("dbx_pkce")||"";
  try{await dbxTokenReq({code:q.get("code"),grant_type:"authorization_code",code_verifier:v,redirect_uri:dbxRedirect()});
-  localStorage.removeItem("dbx_pkce");
   toast("\u2705 Dropbox autoris\u00E9 \u2014 jetons renouvel\u00E9s automatiquement");render();return true;}
  catch(e){toast("\u26A0\uFE0F Autorisation Dropbox : "+e.message);return false;}}
 async function dbxRefresh(){if(!dbxRefreshTok()||!dbxClientId())return false;
- try{await dbxTokenReq({grant_type:"refresh_token",refresh_token:dbxRefreshTok()});return true;}
+ try{await dbxTokenReq({grant_type:"refresh_token",refresh_token:dbxRefreshTok(),code_verifier:(localStorage.getItem("dbx_pkce")||"")});return true;}
  catch(e){return false;}}
 async function dbxEnsure(){const exp=Number(localStorage.getItem("dbx_exp")||0);
  if(dbxTok()&&(!exp||Date.now()<exp))return dbxTok();
