@@ -71,7 +71,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.14.10";
+const VERSION="0.14.11";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -551,7 +551,7 @@ function dbxTok(){return (localStorage.getItem("dbx_token")||"").replace(/[^\x21
 function dbxSetTok(v){v=(v||"").replace(/[^\x21-\x7E]/g,"").trim();v?localStorage.setItem("dbx_token",v):localStorage.removeItem("dbx_token");}
 function dbxRefreshTok(){return (localStorage.getItem("dbx_refresh")||"").trim();}
 function dbxClientId(){return (localStorage.getItem("dbx_client")||"").trim();}
-function dbxRedirect(){return window.location.origin+window.location.pathname;}
+function dbxRedirect(){let p=window.location.pathname||"/";if(/index\.html$/i.test(p))p=p.replace(/index\.html$/i,"");return window.location.origin+p;}
 function dbxCfg(){if(!DB.dbx)DB.dbx={dnom:"GestionImmo",edlDnom:"Immo-GitHub",auto:false};return DB.dbx;}
 function dbxPath(nom){const d=String(dbxCfg().dnom||"GestionImmo").trim();return "/"+d.replace(/\/+$/,"").replace(/^\/+/, "")+"/"+nom;}
 function dbxBaseNom(){const n=String(dbxCfg().bnom||"").trim().replace(/^\/+/, "");return (n&&/\.json$/i.test(n))?n:"base-immo.json";}
