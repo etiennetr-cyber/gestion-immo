@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.14.17";
+const VERSION="0.14.18";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -1317,25 +1317,44 @@ function impCtrl(bImp){
  +items.map(i=>'<div style="margin:6px 0 0;font-size:12px"><span style="font-weight:700;color:'+(i.sev==="r"?"#b91c1c":"#a16207")+'">'+(i.sev==="r"?"🔴 ":"🟠 ")+'</span>'+esc(i.txt)+(i.biens.length?' — <b>'+i.biens.map(b=>esc(b.nom)).join(", ")+'</b>':'')+'</div>').join("")
  +'</div>';
 }
-function impSousBloc(titre,aide,bImp){
+function impSousBloc(titre,aide,bImp,f20){
  const AN=d=>d.annee||+(d.date||"0").slice(0,4);
  if(!bImp.length)return "";
  const rbs=[...new Set(DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique).map(d=>rubOf(d.rubrique)))].sort();
- const allRubs=[...RUBRIQUES,...rbs.filter(r=>!RUBRIQUES.includes(r))];
- const depT=DB.depenses.filter(d=>AN(d)===anneeImpots&&bImp.some(b=>b.id===d.bien)).reduce((s,d)=>s+d.montant,0);
+ const rows=[...RUBRIQUES,...rbs.filter(r=>!RUBRIQUES.includes(r))];
+ const dOf=(b,r)=>DB.depenses.filter(d=>d.bien===b.id&&AN(d)===anneeImpots&&d.rubrique&&rubOf(d.rubrique)===r).reduce((s,d)=>s+d.montant,0);
+ const depOf=b=>DB.depenses.filter(d=>d.bien===b.id&&AN(d)===anneeImpots).reduce((s,d)=>s+d.montant,0)+(f20?20:0);
+ const recOf=b=>DB.recettes.filter(x=>x.bien===b.id&&AN(x)===anneeImpots).reduce((s,x)=>s+x.montant,0);
+ const f20T=f20?20*bImp.length:0;
+ const depT=DB.depenses.filter(d=>AN(d)===anneeImpots&&bImp.some(b=>b.id===d.bien)).reduce((s,d)=>s+d.montant,0)+f20T;
  const recT=DB.recettes.filter(x=>AN(x)===anneeImpots&&bImp.some(b=>b.id===x.bien)).reduce((s,x)=>s+x.montant,0);
  return '<div style="border:1px solid var(--bord);border-radius:10px;padding:10px;margin:10px 0 4px">'
  +'<div style="display:flex;justify-content:space-between;flex-wrap:wrap;align-items:baseline;gap:6px"><b>'+titre+'</b>'
- +'<span style="font-size:12px">Encaissé <b>'+eur(recT)+'</b> · Dépenses <b>'+eur(depT)+'</b> · Résultat <b style="color:'+((recT-depT)>=0?'#059669':'#b91c1c')+'">'+eur(recT-depT)+'</b></span></div>'
+ +'<span style="font-size:12px">Encaissé <b>'+eur(recT)+'</b> · Dépenses <b>'+eur(depT)+'</b>'+(f20T?' <span style="font-size:10px;color:var(--gris)">(dont forfait '+eur(f20T)+')</span>':'')+' · Résultat <b style="color:'+((recT-depT)>=0?'#059669':'#b91c1c')+'">'+eur(recT-depT)+'</b></span></div>'
  +'<div style="font-size:11px;color:var(--gris);margin:2px 0 6px">'+aide+'</div>'+impCtrl(bImp)
- +'<div class="kv" style="background:#f0fdf4"><span>💰 Loyers & charges encaissés — recettes '+anneeImpots+'<div style="font-size:10px;color:var(--gris);font-weight:400">Total encaissé sur l’année — à reporter en produits de la déclaration</div></span>'+'<span style="color:#059669"><b>'+eur(recT)+'</b></span></div>'
- +rbs.map(r=>{const t=DB.depenses.filter(d=>AN(d)===anneeImpots&&rubOf(d.rubrique)===r&&bImp.some(b=>b.id===d.bien)).reduce((s,d)=>s+d.montant,0);
-  return '<div class="kv" style="'+(t?'':'opacity:.62')+'"><span>'+esc(r)+'<div style="font-size:10px;color:var(--gris);font-weight:400">'+esc(RUBLEGAL[r]||'rubrique libre — à ventiler avant déclaration')+'</div></span><span>'+(t?eur(t):'<i style="color:var(--gris)">— données non saisies</i>')+'</span></div>';}).join('')
- +'<div style="overflow-x:auto;margin-top:8px"><table style="font-size:11px;white-space:nowrap"><tr><th>Logement</th>'+rbs.map(r=>'<th title="'+esc(RUBLEGAL[r]||'')+'" style="font-size:10px">'+r.slice(0,12)+'</th>').join('')+'<th>Loyers</th><th>Total dép.</th><th>Résultat</th></tr>'
- +bImp.map(b=>{const tot=rbs.map(r=>DB.depenses.filter(d=>AN(d)===anneeImpots&&rubOf(d.rubrique)===r&&d.bien===b.id).reduce((s,d)=>s+d.montant,0));const tt=tot.reduce((a2,b2)=>a2+b2,0);
-  const rec=DB.recettes.filter(x=>x.bien===b.id&&AN(x)===anneeImpots).reduce((s,x)=>s+x.montant,0);
-  return '<tr><td>'+b.nom+'</td>'+tot.map(t=>'<td>'+(t?eur(t):'—')+'</td>').join('')+'<td>'+(rec?eur(rec):'—')+'</td><td><b>'+eur(tt)+'</b></td><td><b style="color:'+((rec-tt)>=0?'#059669':'#b91c1c')+'">'+eur(rec-tt)+'</b></td></tr>';}).join('')
- +'<tr><td><b>Total</b></td>'+rbs.map(r=>'<td><b>'+eur(DB.depenses.filter(d=>AN(d)===anneeImpots&&rubOf(d.rubrique)===r&&bImp.some(b=>b.id===d.bien)).reduce((s,d)=>s+d.montant,0))+'</b></td>').join('')+'<td><b>'+eur(recT)+'</b></td><td><b>'+eur(depT)+'</b></td><td><b>'+eur(recT-depT)+'</b></td></tr></table></div></div>';
+ +'<div style="overflow-x:auto;margin-top:4px"><table style="font-size:11px;white-space:nowrap;border-collapse:collapse">'
+ +'<tr><th style="text-align:left;padding:3px 8px 3px 2px">Rubrique '+anneeImpots+'</th>'
+ +bImp.map(b=>'<th title="'+esc(b.nom)+'" style="font-size:10px;padding:3px 5px;max-width:130px;overflow:hidden;text-overflow:ellipsis">'+esc((b.nom||"").slice(0,16))+'</th>').join('')
+ +'<th style="padding:3px 5px">Total</th></tr>'
+ +'<tr style="background:#f0fdf4"><td style="padding:3px 2px" title="Total encaissé sur l\u2019année (loyers + charges + autres recettes) — à reporter en produits de la déclaration"><b>💰 Loyers & charges encaissés</b></td>'
+ +bImp.map(b=>{const v=recOf(b);return '<td style="padding:3px 5px;color:#059669">'+(v?'<b>'+eur(v)+'</b>':'—')+'</td>';}).join('')
+ +'<td style="padding:3px 5px;color:#059669"><b>'+eur(recT)+'</b></td></tr>'
+ +rows.map(r=>{const vals=bImp.map(b=>dOf(b,r));const tot=vals.reduce((x,y)=>x+y,0);
+  return '<tr style="'+(tot?'':'opacity:.55')+'"><td style="padding:3px 2px" title="'+esc(RUBLEGAL[r]||'rubrique libre — à ventiler avant déclaration')+'">'+esc(r)+'</td>'
+  +vals.map(v=>'<td style="padding:3px 5px">'+(v?eur(v):'—')+'</td>').join('')
+  +'<td style="padding:3px 5px">'+(tot?'<b>'+eur(tot)+'</b>':'—')+'</td></tr>';}).join('')
+ +(f20?'<tr style="background:#eff6ff"><td style="padding:3px 2px" title="Déduction AUTOMATIQUE appliquée par le fisc si vous ne déduisez pas de frais réels plus élevés : forfait de 20 \u20ac par logement et par an, ligne 222 de la 2044 (art. 31, I-1°-e CGI). Retenez le plus favorable entre frais réels (ligne 221) et forfait."><b>222 · Frais de gestion — forfait 20 \u20ac/logement</b></td>'
+  +bImp.map(()=>'<td style="padding:3px 5px">'+eur(20)+'</td>').join('')
+  +'<td style="padding:3px 5px"><b>'+eur(20*bImp.length)+'</b></td></tr>':'')
+ +'<tr style="border-top:2px solid var(--bord)"><td style="padding:4px 2px"><b>Total dépenses</b></td>'
+ +bImp.map(b=>'<td style="padding:4px 5px"><b>'+eur(depOf(b))+'</b></td>').join('')
+ +'<td style="padding:4px 5px"><b>'+eur(depT)+'</b></td></tr>'
+ +'<tr><td style="padding:3px 2px"><b>Résultat</b></td>'
+ +bImp.map(b=>{const r2=recOf(b)-depOf(b);return '<td style="padding:3px 5px"><b style="color:'+(r2>=0?'#059669':'#b91c1c')+'">'+eur(r2)+'</b></td>';}).join('')
+ +'<td style="padding:3px 5px"><b style="color:'+((recT-depT)>=0?'#059669':'#b91c1c')+'">'+eur(recT-depT)+'</b></td></tr>'
+ +'</table></div>'
+ +(f20?'<div style="font-size:10px;color:var(--gris);margin-top:4px">Forfait 20 \u20ac/logement (ligne 222) déduit automatiquement par le fisc si supérieur à vos frais de gestion réels (ligne 221) — le total dépenses ci-dessus l\u2019inclut ; retirez-le si vous déduisez des frais réels plus élevés.</div>':'')
+ +'</div>';
 }
 
 function adminHtml(){
@@ -1355,7 +1374,7 @@ function adminHtml(){
  <div style="display:flex;gap:10px;align-items:center;margin:8px 0"><button class="btn" onclick="anneeImpots--;render()">◀</button><b>${anneeImpots}</b><button class="btn" onclick="anneeImpots++;render()">▶</button><span style="font-size:11px;color:var(--gris)">Totaux par appartement × rubrique, prêts à saisir</span></div>
  ${impDecl==="sci"
   ?impSousBloc("🏢 2072 — SCI · résultat fiscal"+(anneeImpots?" "+anneeImpots:""),"Liasse 2072-S / 2072-SD, à reporter sur la 2065. Répartition possible par lot si la SCI déclare lot par lot.",DB.biens.filter(b=>regimeOf(b)==="sci"))
-  :impSousBloc("📍 2044 — Revenus fonciers · locations nues"+(anneeImpots?" "+anneeImpots:""),"Régime réel : loyers et charges déductibles ligne par ligne (2044).",DB.biens.filter(b=>regimeOf(b)==="nu"))
+  :impSousBloc("📍 2044 — Revenus fonciers · locations nues"+(anneeImpots?" "+anneeImpots:""),"Régime réel : loyers et charges déductibles ligne par ligne (2044).",DB.biens.filter(b=>regimeOf(b)==="nu"),true)
   +impSousBloc("🏠 2031 — BIC · locations meublées"+(anneeImpots?" "+anneeImpots:""),"LMNP : liasse 2031 + report 2042-C-PRO (ou micro-BIC si recettes ≤ 77 000 €).",DB.biens.filter(b=>regimeOf(b)==="meuble"))}
  <div style="flex:1;min-width:280px">
  <div class="card"><b>👤 Utilisateurs & PIN</b>
