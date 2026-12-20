@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.14.21";
+const VERSION="0.15.0";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -99,6 +99,7 @@ window.addEventListener("resize",function(){if(Math.abs(window.innerWidth-__w)>1
 const eur=n=>n.toLocaleString("fr-FR",{style:"currency",currency:"EUR"});
 (async function init(){
  try{await dbxOauthCallback();}catch(e){}
+ try{await ajtGrab();}catch(e){}
  DB=JSON.parse(localStorage.getItem(CLE)||"null")||seed();
  if(!DB.version){DB=seed();}
  if(!Array.isArray(DB.syndics))DB.syndics=SYNDICS_SEED.map(x=>({...x,contacts:(x.contacts||[]).map(c=>({...c}))}));
@@ -939,10 +940,43 @@ function trvRecSave(){const v=id=>{const e=document.getElementById(id);return e?
  if(mt>0)DB.depenses.push({bien:t.bien,montant:mt,date:dt,fournisseur:v("rf_fo"),rubrique:"Travaux",desc:t.titre,annee:+dt.slice(0,4)});
  trvPh=null;save();closeModal();render();toast("Facture intégrée, travail réalisé ✓");}
 function agCal(t,d,det,lieu){if(!d)return;const dt=d.replace(/-/g,"");const d2=new Date(d+"T00:00:00");d2.setDate(d2.getDate()+1);const dt2=d2.toISOString().slice(0,10).replace(/-/g,"");
- const u=navigator.userAgent||"";const ios=/iPhone|iPad|iPod|Macintosh/.test(u);
- if(ios){const ics="BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//gestion-immo//FR\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:"+dt+"\r\nDTEND;VALUE=DATE:"+dt2+"\r\nSUMMARY:"+t+"\r\nDESCRIPTION:"+(det||"")+"\r\nLOCATION:"+(lieu||"")+"\r\nEND:VEVENT\r\nEND:VCALENDAR";
-  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([ics],{type:"text/calendar"}));a.download="rdv-gestion-immo.ics";a.click();return;}
- window.open("https://calendar.google.com/calendar/render?action=TEMPLATE&text="+encodeURIComponent(t)+"&dates="+dt+"/"+dt2+"&details="+encodeURIComponent(det||"")+"&location="+encodeURIComponent(lieu||""),"_blank");}
+ const uid="immo-"+dt+"-"+String(t).toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,40);
+ const ics="BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//gestion-immo//FR\r\nBEGIN:VEVENT\r\nUID:"+uid+"\r\nDTSTAMP:"+new Date().toISOString().replace(/[-:]/g,"").slice(0,15)+"Z\r\nDTSTART;VALUE=DATE:"+dt+"\r\nDTEND;VALUE=DATE:"+dt2+"\r\nSUMMARY:"+String(t).replace(/[,;]/g," ")+"\r\nDESCRIPTION:"+String(det||"").replace(/[,;]/g," ").replace(/\r?\n/g," ")+"\r\nLOCATION:"+String(lieu||"").replace(/[,;]/g," ")+"\r\nEND:VEVENT\r\nEND:VCALENDAR";
+ if(ajtReady()){ajtUpload("rdv-immo-"+uid+".ics",ics).then(ok=>{if(ok)toast("📅 Envoyé dans l’agenda TJT — il apparaîtra après une synchro de l’agenda (bouton 🔁)");});return}
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([ics],{type:"text/calendar"}));a.download="rdv-gestion-immo.ics";a.click();toast("Fichier .ics téléchargé — connectez l’agenda TJT dans Réglages pour l’envoi automatique");}
+
+/* ---- Pont Agenda TJT : OAuth Dropbox dédié (jetons par appareil, jamais dans la base) ---- */
+function ajtKey(){return (localStorage.getItem("ajtImmoKey")||"").trim()}
+function ajtDossier(){return (localStorage.getItem("ajtImmoDossier")||"/AgendaTJT").trim()||"/AgendaTJT"}
+function ajtAccess(){return localStorage.getItem("ajtImmoAccess")||""}
+function ajtRefreshTok(){return localStorage.getItem("ajtImmoRefresh")||""}
+function ajtReady(){return !!(ajtAccess()||ajtRefreshTok())}
+async function ajtRenew(){const rf=ajtRefreshTok(),k=ajtKey();if(!rf||!k)return "";
+ const b=new URLSearchParams({grant_type:"refresh_token",refresh_token:rf,client_id:k});
+ const r=await fetch("https://api.dropboxapi.com/oauth2/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:b.toString()});
+ if(!r.ok)return "";const j=await r.json();localStorage.setItem("ajtImmoAccess",j.access_token);if(j.refresh_token)localStorage.setItem("ajtImmoRefresh",j.refresh_token);localStorage.setItem("ajtImmoExp",String(Date.now()+((j.expires_in||14400)-120)*1000));return j.access_token}
+async function ajtTok(){if(!ajtAccess())return "";if(!localStorage.getItem("ajtImmoExp")||+localStorage.getItem("ajtImmoExp")<Date.now()){const t=await ajtRenew();if(!t)return ""}return ajtAccess()}
+async function ajtApi(url,opts,reessai){const t=await ajtTok();if(!t)return null;
+ const r=await fetch(url,{method:opts.method||"GET",headers:Object.assign({},opts.headers||{},{Authorization:"Bearer "+t}),body:opts.body});
+ if(r.status===401&&reessai!==false){const t2=await ajtRenew();if(t2)return ajtApi(url,opts,false)}return r}
+function ajtConnect(){const k=ajtKey();if(!k){toast("Renseignez d’abord la clé de l’application Dropbox « Agenda TJT »");return}
+ const v=[].map.call(crypto.getRandomValues(new Uint8Array(48)),x=>("0"+x.toString(16)).slice(-2)).join("");
+ localStorage.setItem("ajtImmoVerifier",v);
+ crypto.subtle.digest("SHA-256",new TextEncoder().encode(v)).then(d=>{const ch=btoa(String.fromCharCode.apply(null,new Uint8Array(d))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+  const ru=location.origin+location.pathname.replace(/index\.html$/i,"");
+  location.href="https://www.dropbox.com/oauth2/authorize?client_id="+encodeURIComponent(k)+"&response_type=code&redirect_uri="+encodeURIComponent(ru)+"&token_access_type=offline&code_challenge="+ch+"&code_challenge_method=S256&state=ajtimmo"})}
+async function ajtGrab(){const q=new URLSearchParams(location.search);if(q.get("state")!=="ajtimmo")return;
+ const code=q.get("code");if(!code)return;const k=ajtKey(),v=localStorage.getItem("ajtImmoVerifier")||"";
+ const ru=location.origin+location.pathname.replace(/index\.html$/i,"");
+ try{const b=new URLSearchParams({code:code,grant_type:"authorization_code",code_verifier:v,client_id:k,redirect_uri:ru});
+  const r=await fetch("https://api.dropboxapi.com/oauth2/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:b.toString()});
+  if(!r.ok)throw new Error("échange refusé ("+r.status+")");const j=await r.json();
+  localStorage.setItem("ajtImmoAccess",j.access_token);if(j.refresh_token)localStorage.setItem("ajtImmoRefresh",j.refresh_token);localStorage.setItem("ajtImmoExp",String(Date.now()+((j.expires_in||14400)-120)*1000));
+  history.replaceState(null,"",ru);toast("✅ Agenda TJT connecté — renouvellement automatique");
+ }catch(e){toast("❌ Connexion Agenda TJT : "+e.message)}}
+async function ajtUpload(nom,contenu){const r=await ajtApi("https://content.dropboxapi.com/2/files/upload",{method:"POST",headers:{"Dropbox-API-Arg":JSON.stringify({path:ajtDossier()+"/Imports/"+nom,mode:"overwrite",mute:true}),"Content-Type":"application/octet-stream"},body:contenu});
+ if(!r){toast("⚠️ Agenda TJT non connecté (Réglages → 🔗 Agenda TJT)");return false}
+ if(!r.ok){toast("❌ Envoi agenda TJT refusé ("+r.status+")");return false}return true}
 function agTrv(i){const t=DB.travaux[i];if(!t)return;const b=DB.biens.find(x=>x.id===t.bien);agCal("🔧 "+t.titre,t.date,"Travail "+(t.etat==="planifie"?"planifié":"réalisé")+" — "+(b?b.nom:""),"");}
 function agEch(i){const l=echeances();const e=l[i];if(e)agCal(e.t,e.d,e.t,"");}
 function trvHtml(){return `<button class="ret" onclick="go('accueil')">←</button>
@@ -1427,6 +1461,13 @@ function adminHtml(){
  <button class="btn g" onclick="dbxPush()">☁️ Envoyer la base</button>
  <button class="btn" onclick="dbxPull()">⬇️ Récupérer la base</button>
  <div style="font-size:11px;color:var(--gris);margin-top:4px">${localStorage.getItem("dbx_last")?"Dernière synchro : "+new Date(localStorage.getItem("dbx_last")).toLocaleString("fr-FR"):"Jamais synchronisé"}</div></div>
+ <div class="card"><b>🔗 Agenda TJT (agenda familial)</b>
+ <div style="font-size:11px;color:var(--gris)">Le bouton 📅 envoie le rendez-vous dans l’agenda familial « RDV immo » via Dropbox — visible après une synchro de l’agenda. Prérequis (une seule fois) : sur la page de l’appli Dropbox « Agenda TJT » (dropbox.com/developers/apps), ajoutez l’adresse <b>https://etiennetr-cyber.github.io/gestion-immo/</b> dans les Redirect URIs.</div>
+ <label>Clé de l’application Dropbox « Agenda TJT » (App key)</label><input id="ajt_ck" value="${esc(ajtKey())}" onchange="localStorage.setItem('ajtImmoKey',this.value.trim());render()">
+ <label>Dossier Dropbox de l’agenda</label><input id="ajt_dos" value="${esc(ajtDossier())}" onchange="localStorage.setItem('ajtImmoDossier',this.value.trim());save()">
+ <button class="btn g grand" onclick="ajtConnect()">🔐 Se connecter à l’agenda (renouvellement automatique)</button>
+ ${ajtRefreshTok()?"<div style='font-size:12px;color:#15803d;margin-top:4px'>✓ Agenda TJT connecté — renouvellement automatique actif</div>":"<div style='font-size:12px;color:var(--gris);margin-top:4px'>Non connecté : le bouton 📅 télécharge alors un fichier .ics à ouvrir dans le calendrier de votre choix.</div>"}
+ </div>
  <div class="card"><b>💾 Données — 💾 local (navigateur) · ☁️ Dropbox</b>
   <button class="btn" onclick="exporter()">📤 Export JSON</button>
   <label class="btn gr" style="cursor:pointer">📥 Import JSON<input type="file" accept=".json" style="display:none" onchange="importer(this)"></label>
