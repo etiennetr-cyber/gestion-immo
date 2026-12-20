@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.14.20";
+const VERSION="0.14.21";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -1311,13 +1311,15 @@ function impCtrl(bImp){
  const dOf=(b,k,y)=>DB.depenses.filter(d=>d.bien===b.id&&AN(d)===y&&d.rubrique&&rKey(d.rubrique)===k);
  const bAct=bImp.filter(b=>b.statut!=="Usage perso");
  const loues=bAct.filter(b=>b.statut==="Loué"),autres=bAct.filter(b=>b.statut!=="Loué");
+ const communs=bAct.filter(b=>b.statut==="Copro");
+ const tfCouvert=b=>communs.some(c=>String(c.adresse||"")!==""&&String(c.adresse||"")===String(b.adresse||"")&&dOf(c,K227,Y).length>0);
  const loyersY=b=>DB.recettes.some(x=>x.bien===b.id&&AN(x)===Y&&(x.rub||"Loyer")==="Loyer");
  const loyersP=b=>prec.some(y=>DB.recettes.some(x=>x.bien===b.id&&AN(x)===y&&(x.rub||"Loyer")==="Loyer"));
  const locEnPlace=b=>(DB.locataires||[]).some(l=>l.bienId===b.id&&String(l.statut||"").includes("en place"));
  // 1. Rubriques attendues TOUS les ans
  push("r","Aucune assurance PNO / GLI (rubrique 223) saisie pour "+Y,loues.filter(b=>!dOf(b,K223,Y).length));
- push("o","Pas d’assurance PNO (223) pour "+Y+" — bien non loué, PNO souvent obligatoire en copropriété (à confirmer)",autres.filter(b=>!dOf(b,K223,Y).length));
- push(tfSev,"Aucune taxe foncière (rubrique 227) saisie pour "+Y+(tfSev==="o"?" — avis attendu vers novembre, à saisir dès réception":" — à saisir avant la déclaration"),bAct.filter(b=>!dOf(b,K227,Y).length));
+ push("o","Pas d’assurance PNO (223) pour "+Y+" — bien non loué, PNO souvent obligatoire en copropriété (à confirmer)",autres.filter(b=>b.statut!=="Copro"&&!dOf(b,K223,Y).length));
+ push(tfSev,"Aucune taxe foncière (rubrique 227) saisie pour "+Y+(tfSev==="o"?" — avis attendu vers novembre, à saisir dès réception":" — à saisir avant la déclaration"),bAct.filter(b=>!dOf(b,K227,Y).length&&!tfCouvert(b)));
  // 2. Historique : rubrique présente les années précédentes mais absente cette année
  push("o","Charges de syndic (229/230) saisies les années précédentes mais aucune pour "+Y,bAct.filter(b=>!dOf(b,K229,Y).length&&prec.some(y=>dOf(b,K229,y).length)));
  push("o","Intérêts d’emprunt (250) saisis les années précédentes mais aucun pour "+Y+" — crédit soldé ? à vérifier",bAct.filter(b=>!dOf(b,K250,Y).length&&prec.some(y=>dOf(b,K250,y).length)));
