@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.14.18";
+const VERSION="0.14.19";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -1281,6 +1281,17 @@ let DIAGOPEN={},ECHOPEN={};
 let echHor=15;
 function vueAdmin(){view="admin";render();}
 
+function assCredit(d){return /cr[e\u00e9]dit|emprunteur|\bADI\b|assurance de pr[e\u00ea]t|assurance pr[e\u00ea]t|Garantie Sp[e\u00e9]ciale Pr[e\u00ea]t/i.test(String(d.fournisseur||"")+" "+String(d.desc||""));}
+function impFixCredit(){
+ const AN=d=>d.annee||+(d.date||"0").slice(0,4);
+ const R250="250 \u00b7 Int\u00e9r\u00eats et frais d\u2019emprunt";
+ const ls=DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique&&rubOf(d.rubrique)==="223 \u00b7 Assurance (PNO, GLI, impay\u00e9s)"&&assCredit(d));
+ if(!ls.length){toast("Aucune assurance cr\u00e9dit \u00e0 corriger pour "+anneeImpots);return;}
+ const t=ls.reduce((s,d)=>s+d.montant,0);
+ if(!confirm("D\u00e9placer "+ls.length+" ligne(s) d\u2019assurance cr\u00e9dit ("+eur(t)+") de la rubrique 223 vers la rubrique 250 (Int\u00e9r\u00eats et frais d\u2019emprunt) pour "+anneeImpots+" ?\nElles restent d\u00e9ductibles, mais la 2044 exige les assurances emprunteur en ligne 250."))return;
+ ls.forEach(d=>d.rubrique=R250);
+ save();render();toast("\u2705 "+ls.length+" ligne(s) d\u2019assurance cr\u00e9dit d\u00e9plac\u00e9e(s) vers la 250");
+}
 function impCtrl(bImp){
  if(!bImp.length)return "";
  const AN=d=>d.annee||+(d.date||"0").slice(0,4);
@@ -1309,12 +1320,17 @@ function impCtrl(bImp){
  // 4. À ventiler
  const vent=DB.depenses.filter(d=>bImp.some(b=>b.id===d.bien)&&AN(d)===Y&&(!d.rubrique||rKey(d.rubrique)==="Divers"));
  if(vent.length)items.push({sev:"o",txt:vent.length+" dépense(s) à ventiler ("+eur(vent.reduce((s,d)=>s+d.montant,0))+") — rubrique « Divers » ou vide, à répartir avant la déclaration",biens:[]});
+ const l223c=DB.depenses.filter(d=>bAct.some(b=>b.id===d.bien)&&AN(d)===Y&&d.rubrique&&rKey(d.rubrique)==="223"&&assCredit(d));
+ if(l223c.length)items.push({sev:"o",txt:l223c.length+" ligne(s) d\u2019assurance cr\u00e9dit ("+eur(l223c.reduce((s,d)=>s+d.montant,0))+") enregistr\u00e9es en rubrique 223 \u2014 d\u00e9ductibles mais \u00e0 d\u00e9clarer ligne 250 avec les int\u00e9r\u00eats d\u2019emprunt",biens:[...new Set(l223c.map(d=>bAct.find(b=>b.id===d.bien)).filter(Boolean))]});
+ const l250p=DB.depenses.filter(d=>bAct.some(b=>b.id===d.bien)&&AN(d)===Y&&d.rubrique&&rKey(d.rubrique)==="250"&&/PNO|propri\u00e9taire non occupant|dommages locatifs/i.test(String(d.fournisseur||"")+" "+String(d.desc||"")));
+ if(l250p.length)items.push({sev:"o",txt:l250p.length+" ligne(s) d\u2019assurance PNO enregistr\u00e9es en rubrique 250 \u2014 \u00e0 d\u00e9clarer ligne 223",biens:[...new Set(l250p.map(d=>bAct.find(b=>b.id===d.bien)).filter(Boolean))]});
  if(!items.length)return '<div class="kv" style="background:#f0fdf4;margin:6px 0"><span>🤖 Contrôle automatique — rien à signaler : rubriques attendues renseignées</span><span style="color:#059669"><b>✓ Complet</b></span></div>';
  const nR=items.filter(i=>i.sev==="r").length,nO=items.length-nR;
  return '<div style="border:1px solid '+(nR?"#fecaca":"#fde68a")+';background:'+(nR?"#fef2f2":"#fffbeb")+';border-radius:10px;padding:10px;margin:8px 0">'
  +'<b>🤖 Contrôle automatique — '+(nR?nR+" alerte"+(nR>1?"s":""):"")+(nR&&nO?" + ":"")+(nO?nO+" point"+(nO>1?"s":"")+" à vérifier":"")+'</b>'
  +'<div style="font-size:11px;color:var(--gris)">Compare l’année affichée avec l’historique de chaque logement</div>'
  +items.map(i=>'<div style="margin:6px 0 0;font-size:12px"><span style="font-weight:700;color:'+(i.sev==="r"?"#b91c1c":"#a16207")+'">'+(i.sev==="r"?"🔴 ":"🟠 ")+'</span>'+esc(i.txt)+(i.biens.length?' — <b>'+i.biens.map(b=>esc(b.nom)).join(", ")+'</b>':'')+'</div>').join("")
+ +(l223c.length?'<button class="btn" style="margin-top:8px" onclick="impFixCredit()">\U0001F527 Corriger : d\u00e9placer les assurances cr\u00e9dit vers la rubrique 250</button>':'')
  +'</div>';
 }
 function impSousBloc(titre,aide,bImp,f20){
@@ -1323,6 +1339,8 @@ function impSousBloc(titre,aide,bImp,f20){
  const rbs=[...new Set(DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique).map(d=>rubOf(d.rubrique)))].sort();
  const rows=[...RUBRIQUES,...rbs.filter(r=>!RUBRIQUES.includes(r))];
  const dOf=(b,r)=>DB.depenses.filter(d=>d.bien===b.id&&AN(d)===anneeImpots&&d.rubrique&&rubOf(d.rubrique)===r).reduce((s,d)=>s+d.montant,0);
+ const titDep=ls=>{const l2=ls.slice().sort((p,q)=>p.date<q.date?-1:1);return l2.length+" ligne(s)\n"+l2.slice(0,10).map(d=>fmtD(d.date)+" · "+String(d.fournisseur||d.desc||"").slice(0,32)+" · "+eur(d.montant)).join("\n")+(l2.length>10?"\n… +"+(l2.length-10)+" ligne(s)":"");};
+ const at=s=>esc(s).replace(/\n/g,'&#10;');
  const depOf=b=>DB.depenses.filter(d=>d.bien===b.id&&AN(d)===anneeImpots).reduce((s,d)=>s+d.montant,0)+(f20?20:0);
  const recOf=b=>DB.recettes.filter(x=>x.bien===b.id&&AN(x)===anneeImpots).reduce((s,x)=>s+x.montant,0);
  const f20T=f20?20*bImp.length:0;
@@ -1337,11 +1355,13 @@ function impSousBloc(titre,aide,bImp,f20){
  +bImp.map(b=>'<th title="'+esc(b.nom)+'" style="font-size:10px;padding:3px 5px;max-width:130px;overflow:hidden;text-overflow:ellipsis">'+esc((b.nom||"").slice(0,16))+'</th>').join('')
  +'<th style="padding:3px 5px">Total</th></tr>'
  +'<tr style="background:#f0fdf4"><td style="padding:3px 2px" title="Total encaissé sur l\u2019année (loyers + charges + autres recettes) — à reporter en produits de la déclaration"><b>💰 Loyers & charges encaissés</b></td>'
- +bImp.map(b=>{const v=recOf(b);return '<td style="padding:3px 5px;color:#059669">'+(v?'<b>'+eur(v)+'</b>':'—')+'</td>';}).join('')
+ +bImp.map(b=>{const v=recOf(b);const lr=DB.recettes.filter(x=>x.bien===b.id&&AN(x)===anneeImpots);return '<td style="padding:3px 5px;color:#059669"'+(lr.length?' title="'+at(lr.length+" ligne(s)\n"+lr.slice(0,8).map(x=>fmtD(x.date)+" · "+String(x.loc||x.rub||x.desc||"").slice(0,26)+" · "+eur(x.montant)).join("\n")+(lr.length>8?"\n…+"+(lr.length-8):""))+'"':'')+'>'+(v?'<b>'+eur(v)+'</b>':'—')+'</td>';}).join('')
  +'<td style="padding:3px 5px;color:#059669"><b>'+eur(recT)+'</b></td></tr>'
- +rows.map(r=>{const vals=bImp.map(b=>dOf(b,r));const tot=vals.reduce((x,y)=>x+y,0);
-  return '<tr style="'+(tot?'':'opacity:.55')+'"><td style="padding:3px 2px" title="'+esc(RUBLEGAL[r]||'rubrique libre — à ventiler avant déclaration')+'">'+esc(r)+'</td>'
-  +vals.map(v=>'<td style="padding:3px 5px">'+(v?eur(v):'—')+'</td>').join('')
+ +rows.map(r=>{const lsOf=b2=>DB.depenses.filter(d=>d.bien===b2.id&&AN(d)===anneeImpots&&d.rubrique&&rubOf(d.rubrique)===r);
+  const vals=bImp.map(b=>dOf(b,r));const tot=vals.reduce((x,y)=>x+y,0);
+  const cr=r.indexOf('223')===0?bImp.reduce((n,b2)=>n+lsOf(b2).filter(assCredit).length,0):0;
+  return '<tr style="'+(tot?'':'opacity:.55')+'"><td style="padding:3px 2px" title="'+esc(RUBLEGAL[r]||'rubrique libre — à ventiler avant déclaration')+'">'+esc(r)+(cr?'<div style="font-size:9px;color:#c2410c;font-weight:400">⚠ '+cr+' ligne(s) assurance crédit — à déclarer en 250</div>':'')+'</td>'
+  +bImp.map((b,i2)=>{const ls=lsOf(b);return '<td style="padding:3px 5px"'+(ls.length?' title="'+esc(titDep(ls))+'"':'')+'>'+(vals[i2]?eur(vals[i2]):'—')+'</td>';}).join('')
   +'<td style="padding:3px 5px">'+(tot?'<b>'+eur(tot)+'</b>':'—')+'</td></tr>';}).join('')
  +(f20?'<tr style="background:#eff6ff"><td style="padding:3px 2px" title="Déduction AUTOMATIQUE appliquée par le fisc si vous ne déduisez pas de frais réels plus élevés : forfait de 20 \u20ac par logement et par an, ligne 222 de la 2044 (art. 31, I-1°-e CGI). Retenez le plus favorable entre frais réels (ligne 221) et forfait."><b>222 · Frais de gestion — forfait 20 \u20ac/logement</b></td>'
   +bImp.map(()=>'<td style="padding:3px 5px">'+eur(20)+'</td>').join('')
