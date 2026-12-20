@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.14.15";
+const VERSION="0.14.16";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -1292,12 +1292,14 @@ function impSousBloc(titre,aide,bImp){
  +'<div style="display:flex;justify-content:space-between;flex-wrap:wrap;align-items:baseline;gap:6px"><b>'+titre+'</b>'
  +'<span style="font-size:12px">Encaissé <b>'+eur(recT)+'</b> · Dépenses <b>'+eur(depT)+'</b> · Résultat <b style="color:'+((recT-depT)>=0?'#059669':'#b91c1c')+'">'+eur(recT-depT)+'</b></span></div>'
  +'<div style="font-size:11px;color:var(--gris);margin:2px 0 6px">'+aide+'</div>'
+ +'<div class="kv" style="background:#f0fdf4"><span>💰 Loyers & charges encaissés — recettes '+anneeImpots+'<div style="font-size:10px;color:var(--gris);font-weight:400">Total encaissé sur l’année — à reporter en produits de la déclaration</div></span>'+'<span style="color:#059669"><b>'+eur(recT)+'</b></span></div>'
  +rbs.map(r=>{const t=DB.depenses.filter(d=>AN(d)===anneeImpots&&rubOf(d.rubrique)===r&&bImp.some(b=>b.id===d.bien)).reduce((s,d)=>s+d.montant,0);
   return '<div class="kv" style="'+(t?'':'opacity:.62')+'"><span>'+esc(r)+'<div style="font-size:10px;color:var(--gris);font-weight:400">'+esc(RUBLEGAL[r]||'rubrique libre — à ventiler avant déclaration')+'</div></span><span>'+(t?eur(t):'<i style="color:var(--gris)">— données non saisies</i>')+'</span></div>';}).join('')
- +'<div style="overflow-x:auto;margin-top:8px"><table style="font-size:11px;white-space:nowrap"><tr><th>Logement</th>'+rbs.map(r=>'<th title="'+esc(RUBLEGAL[r]||'')+'" style="font-size:10px">'+r.slice(0,12)+'</th>').join('')+'<th>Total</th></tr>'
+ +'<div style="overflow-x:auto;margin-top:8px"><table style="font-size:11px;white-space:nowrap"><tr><th>Logement</th>'+rbs.map(r=>'<th title="'+esc(RUBLEGAL[r]||'')+'" style="font-size:10px">'+r.slice(0,12)+'</th>').join('')+'<th>Loyers</th><th>Total dép.</th><th>Résultat</th></tr>'
  +bImp.map(b=>{const tot=rbs.map(r=>DB.depenses.filter(d=>AN(d)===anneeImpots&&rubOf(d.rubrique)===r&&d.bien===b.id).reduce((s,d)=>s+d.montant,0));const tt=tot.reduce((a2,b2)=>a2+b2,0);
-  return '<tr><td>'+b.nom+'</td>'+tot.map(t=>'<td>'+(t?eur(t):'—')+'</td>').join('')+'<td><b>'+eur(tt)+'</b></td></tr>';}).join('')
- +'<tr><td><b>Total</b></td>'+rbs.map(r=>'<td><b>'+eur(DB.depenses.filter(d=>AN(d)===anneeImpots&&rubOf(d.rubrique)===r&&bImp.some(b=>b.id===d.bien)).reduce((s,d)=>s+d.montant,0))+'</b></td>').join('')+'<td><b>'+eur(depT)+'</b></td></tr></table></div></div>';
+  const rec=DB.recettes.filter(x=>x.bien===b.id&&AN(x)===anneeImpots).reduce((s,x)=>s+x.montant,0);
+  return '<tr><td>'+b.nom+'</td>'+tot.map(t=>'<td>'+(t?eur(t):'—')+'</td>').join('')+'<td>'+(rec?eur(rec):'—')+'</td><td><b>'+eur(tt)+'</b></td><td><b style="color:'+((rec-tt)>=0?'#059669':'#b91c1c')+'">'+eur(rec-tt)+'</b></td></tr>';}).join('')
+ +'<tr><td><b>Total</b></td>'+rbs.map(r=>'<td><b>'+eur(DB.depenses.filter(d=>AN(d)===anneeImpots&&rubOf(d.rubrique)===r&&bImp.some(b=>b.id===d.bien)).reduce((s,d)=>s+d.montant,0))+'</b></td>').join('')+'<td><b>'+eur(recT)+'</b></td><td><b>'+eur(depT)+'</b></td><td><b>'+eur(recT-depT)+'</b></td></tr></table></div></div>';
 }
 
 function adminHtml(){
