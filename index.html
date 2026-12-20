@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.14.16";
+const VERSION="0.14.17";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -1281,6 +1281,42 @@ let DIAGOPEN={},ECHOPEN={};
 let echHor=15;
 function vueAdmin(){view="admin";render();}
 
+function impCtrl(bImp){
+ if(!bImp.length)return "";
+ const AN=d=>d.annee||+(d.date||"0").slice(0,4);
+ const rKey=r=>String(rubOf(r)||"").split(" ·")[0];
+ const K223="223",K227="227",K229="229/230",K250="250";
+ const Y=anneeImpots,now=new Date(),curY=now.getFullYear();
+ const tfSev=(Y<curY||now.getMonth()>=10)?"r":"o";
+ const prec=[Y-1,Y-2,Y-3];
+ const items=[];
+ const push=(sev,txt,biens)=>{if(!biens||biens.length)items.push({sev,txt,biens:biens||[]});};
+ const dOf=(b,k,y)=>DB.depenses.filter(d=>d.bien===b.id&&AN(d)===y&&d.rubrique&&rKey(d.rubrique)===k);
+ const bAct=bImp.filter(b=>b.statut!=="Usage perso");
+ const loues=bAct.filter(b=>b.statut==="Loué"),autres=bAct.filter(b=>b.statut!=="Loué");
+ const loyersY=b=>DB.recettes.some(x=>x.bien===b.id&&AN(x)===Y&&(x.rub||"Loyer")==="Loyer");
+ const loyersP=b=>prec.some(y=>DB.recettes.some(x=>x.bien===b.id&&AN(x)===y&&(x.rub||"Loyer")==="Loyer"));
+ const locEnPlace=b=>(DB.locataires||[]).some(l=>l.bienId===b.id&&String(l.statut||"").includes("en place"));
+ // 1. Rubriques attendues TOUS les ans
+ push("r","Aucune assurance PNO / GLI (rubrique 223) saisie pour "+Y,loues.filter(b=>!dOf(b,K223,Y).length));
+ push("o","Pas d’assurance PNO (223) pour "+Y+" — bien non loué, PNO souvent obligatoire en copropriété (à confirmer)",autres.filter(b=>!dOf(b,K223,Y).length));
+ push(tfSev,"Aucune taxe foncière (rubrique 227) saisie pour "+Y+(tfSev==="o"?" — avis attendu vers novembre, à saisir dès réception":" — à saisir avant la déclaration"),bAct.filter(b=>!dOf(b,K227,Y).length));
+ // 2. Historique : rubrique présente les années précédentes mais absente cette année
+ push("o","Charges de syndic (229/230) saisies les années précédentes mais aucune pour "+Y,bAct.filter(b=>!dOf(b,K229,Y).length&&prec.some(y=>dOf(b,K229,y).length)));
+ push("o","Intérêts d’emprunt (250) saisis les années précédentes mais aucun pour "+Y+" — crédit soldé ? à vérifier",bAct.filter(b=>!dOf(b,K250,Y).length&&prec.some(y=>dOf(b,K250,y).length)));
+ // 3. Loyers manquants
+ push("r","Bien loué mais aucun loyer encaissé en "+Y+" — recette manquante ?",bAct.filter(b=>b.statut==="Loué"&&b.loyer&&!loyersY(b)&&(loyersP(b)||locEnPlace(b))));
+ // 4. À ventiler
+ const vent=DB.depenses.filter(d=>bImp.some(b=>b.id===d.bien)&&AN(d)===Y&&(!d.rubrique||rKey(d.rubrique)==="Divers"));
+ if(vent.length)items.push({sev:"o",txt:vent.length+" dépense(s) à ventiler ("+eur(vent.reduce((s,d)=>s+d.montant,0))+") — rubrique « Divers » ou vide, à répartir avant la déclaration",biens:[]});
+ if(!items.length)return '<div class="kv" style="background:#f0fdf4;margin:6px 0"><span>🤖 Contrôle automatique — rien à signaler : rubriques attendues renseignées</span><span style="color:#059669"><b>✓ Complet</b></span></div>';
+ const nR=items.filter(i=>i.sev==="r").length,nO=items.length-nR;
+ return '<div style="border:1px solid '+(nR?"#fecaca":"#fde68a")+';background:'+(nR?"#fef2f2":"#fffbeb")+';border-radius:10px;padding:10px;margin:8px 0">'
+ +'<b>🤖 Contrôle automatique — '+(nR?nR+" alerte"+(nR>1?"s":""):"")+(nR&&nO?" + ":"")+(nO?nO+" point"+(nO>1?"s":"")+" à vérifier":"")+'</b>'
+ +'<div style="font-size:11px;color:var(--gris)">Compare l’année affichée avec l’historique de chaque logement</div>'
+ +items.map(i=>'<div style="margin:6px 0 0;font-size:12px"><span style="font-weight:700;color:'+(i.sev==="r"?"#b91c1c":"#a16207")+'">'+(i.sev==="r"?"🔴 ":"🟠 ")+'</span>'+esc(i.txt)+(i.biens.length?' — <b>'+i.biens.map(b=>esc(b.nom)).join(", ")+'</b>':'')+'</div>').join("")
+ +'</div>';
+}
 function impSousBloc(titre,aide,bImp){
  const AN=d=>d.annee||+(d.date||"0").slice(0,4);
  if(!bImp.length)return "";
@@ -1291,7 +1327,7 @@ function impSousBloc(titre,aide,bImp){
  return '<div style="border:1px solid var(--bord);border-radius:10px;padding:10px;margin:10px 0 4px">'
  +'<div style="display:flex;justify-content:space-between;flex-wrap:wrap;align-items:baseline;gap:6px"><b>'+titre+'</b>'
  +'<span style="font-size:12px">Encaissé <b>'+eur(recT)+'</b> · Dépenses <b>'+eur(depT)+'</b> · Résultat <b style="color:'+((recT-depT)>=0?'#059669':'#b91c1c')+'">'+eur(recT-depT)+'</b></span></div>'
- +'<div style="font-size:11px;color:var(--gris);margin:2px 0 6px">'+aide+'</div>'
+ +'<div style="font-size:11px;color:var(--gris);margin:2px 0 6px">'+aide+'</div>'+impCtrl(bImp)
  +'<div class="kv" style="background:#f0fdf4"><span>💰 Loyers & charges encaissés — recettes '+anneeImpots+'<div style="font-size:10px;color:var(--gris);font-weight:400">Total encaissé sur l’année — à reporter en produits de la déclaration</div></span>'+'<span style="color:#059669"><b>'+eur(recT)+'</b></span></div>'
  +rbs.map(r=>{const t=DB.depenses.filter(d=>AN(d)===anneeImpots&&rubOf(d.rubrique)===r&&bImp.some(b=>b.id===d.bien)).reduce((s,d)=>s+d.montant,0);
   return '<div class="kv" style="'+(t?'':'opacity:.62')+'"><span>'+esc(r)+'<div style="font-size:10px;color:var(--gris);font-weight:400">'+esc(RUBLEGAL[r]||'rubrique libre — à ventiler avant déclaration')+'</div></span><span>'+(t?eur(t):'<i style="color:var(--gris)">— données non saisies</i>')+'</span></div>';}).join('')
