@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.14.14";
+const VERSION="0.14.15";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -1275,11 +1275,31 @@ function edlVoirHtml(){const e=edlFull||DB.edls[edlVoir];if(!e)return "<div clas
 function docWordEDLVoir(){const e=edlFull||DB.edls[edlVoir];if(!e)return;const d=edlCorps(e);docWord(d.nom,d.corps);}
 
 let anneeImpots=new Date().getFullYear();
-let impDecl="foncier";
+let impDecl="perso";
 let echOpen=false;
 let DIAGOPEN={},ECHOPEN={};
 let echHor=15;
 function vueAdmin(){view="admin";render();}
+
+function impSousBloc(titre,aide,bImp){
+ const AN=d=>d.annee||+(d.date||"0").slice(0,4);
+ if(!bImp.length)return "";
+ const rbs=[...new Set(DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique).map(d=>rubOf(d.rubrique)))].sort();
+ const allRubs=[...RUBRIQUES,...rbs.filter(r=>!RUBRIQUES.includes(r))];
+ const depT=DB.depenses.filter(d=>AN(d)===anneeImpots&&bImp.some(b=>b.id===d.bien)).reduce((s,d)=>s+d.montant,0);
+ const recT=DB.recettes.filter(x=>AN(x)===anneeImpots&&bImp.some(b=>b.id===x.bien)).reduce((s,x)=>s+x.montant,0);
+ return '<div style="border:1px solid var(--bord);border-radius:10px;padding:10px;margin:10px 0 4px">'
+ +'<div style="display:flex;justify-content:space-between;flex-wrap:wrap;align-items:baseline;gap:6px"><b>'+titre+'</b>'
+ +'<span style="font-size:12px">Encaissé <b>'+eur(recT)+'</b> · Dépenses <b>'+eur(depT)+'</b> · Résultat <b style="color:'+((recT-depT)>=0?'#059669':'#b91c1c')+'">'+eur(recT-depT)+'</b></span></div>'
+ +'<div style="font-size:11px;color:var(--gris);margin:2px 0 6px">'+aide+'</div>'
+ +rbs.map(r=>{const t=DB.depenses.filter(d=>AN(d)===anneeImpots&&rubOf(d.rubrique)===r&&bImp.some(b=>b.id===d.bien)).reduce((s,d)=>s+d.montant,0);
+  return '<div class="kv" style="'+(t?'':'opacity:.62')+'"><span>'+esc(r)+'<div style="font-size:10px;color:var(--gris);font-weight:400">'+esc(RUBLEGAL[r]||'rubrique libre — à ventiler avant déclaration')+'</div></span><span>'+(t?eur(t):'<i style="color:var(--gris)">— données non saisies</i>')+'</span></div>';}).join('')
+ +'<div style="overflow-x:auto;margin-top:8px"><table style="font-size:11px;white-space:nowrap"><tr><th>Logement</th>'+rbs.map(r=>'<th title="'+esc(RUBLEGAL[r]||'')+'" style="font-size:10px">'+r.slice(0,12)+'</th>').join('')+'<th>Total</th></tr>'
+ +bImp.map(b=>{const tot=rbs.map(r=>DB.depenses.filter(d=>AN(d)===anneeImpots&&rubOf(d.rubrique)===r&&d.bien===b.id).reduce((s,d)=>s+d.montant,0));const tt=tot.reduce((a2,b2)=>a2+b2,0);
+  return '<tr><td>'+b.nom+'</td>'+tot.map(t=>'<td>'+(t?eur(t):'—')+'</td>').join('')+'<td><b>'+eur(tt)+'</b></td></tr>';}).join('')
+ +'<tr><td><b>Total</b></td>'+rbs.map(r=>'<td><b>'+eur(DB.depenses.filter(d=>AN(d)===anneeImpots&&rubOf(d.rubrique)===r&&bImp.some(b=>b.id===d.bien)).reduce((s,d)=>s+d.montant,0))+'</b></td>').join('')+'<td><b>'+eur(depT)+'</b></td></tr></table></div></div>';
+}
+
 function adminHtml(){
  const AN=d=>d.annee||+(d.date||"0").slice(0,4);
  const rbs=[...new Set(DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique).map(d=>rubOf(d.rubrique)))].sort();
@@ -1292,12 +1312,13 @@ function adminHtml(){
  <div style="display:flex;gap:18px;flex-wrap:wrap"><div style="flex:2;min-width:340px">
  <div class="card"><b>📊 Vue d'ensemble ${anneeImpots}</b><table><tr><th>Logement</th><th>Statut</th><th>Loyer CC</th><th>Balance</th><th>Dép.</th></tr>${tbl}</table></div>
  <div class="card"><b>🧾 Impôts ${anneeImpots} — déclarations</b>
- <select style="width:auto;margin:6px 0" onchange="impDecl=this.value;render()"><option value="foncier" ${impDecl==="foncier"?"selected":""}>📍 2044 — Revenus fonciers (locations nues)</option><option value="bic" ${impDecl==="bic"?"selected":""}>🏠 2031 / 2042-C-PRO — BIC (locations meublées)</option><option value="sci" ${impDecl==="sci"?"selected":""}>🏢 2072 — SCI</option></select>
- <div style="font-size:11px;color:var(--gris);margin:2px 0 6px">${impDecl==="foncier"?"Locations nues : revenus fonciers, régime réel (2044).":impDecl==="bic"?"Locations meublées : LMNP — liasse 2031 + report 2042-C-PRO (ou micro-BIC 2042 si recettes ≤ 77 000 €).":"Biens en SCI : liasse 2072-S / 2072-SD (résultat fiscal), à reporter sur la 2065 — les dépenses suivent la comptabilité de la société."}</div>
- ${allRubs.map(r=>{const t=DB.depenses.filter(d=>AN(d)===anneeImpots&&rubOf(d.rubrique)===r&&bImp.some(b=>b.id===d.bien)).reduce((s,d)=>s+d.montant,0);
-  return `<div class="kv" style="${t?"":"opacity:.62"}"><span>${esc(r)}<div style="font-size:10px;color:var(--gris);font-weight:400">${esc(RUBLEGAL[r]||"rubrique libre — à ventiler avant déclaration")}</div></span><span>${t?eur(t):"<i style='color:var(--gris)'>— données non saisies</i>"}</span></div>`}).join("")}
+ <select style="width:auto;margin:6px 0" onchange="impDecl=this.value;render()"><option value="perso" ${impDecl==="perso"?"selected":""}>🏠 Perso — 2044 (nus) + 2031 (meublés)</option><option value="sci" ${impDecl==="sci"?"selected":""}>🏢 SCI — 2072</option></select>
+ <div style="font-size:11px;color:var(--gris);margin:2px 0 6px">${impDecl==="sci"?"Biens en SCI : liasse 2072-S / 2072-SD (résultat fiscal), à reporter sur la 2065 — les dépenses suivent la comptabilité de la société.":"Déclarations personnelles groupées : locations nues au réel (2044) et locations meublées LMNP (liasse 2031 + report 2042-C-PRO, ou micro-BIC si recettes ≤ 77 000 €). Chaque logement suit son régime fiscal."}</div>
  <div style="display:flex;gap:10px;align-items:center;margin:8px 0"><button class="btn" onclick="anneeImpots--;render()">◀</button><b>${anneeImpots}</b><button class="btn" onclick="anneeImpots++;render()">▶</button><span style="font-size:11px;color:var(--gris)">Totaux par appartement × rubrique, prêts à saisir</span></div>
- <div style="overflow-x:auto"><table style="font-size:11px;white-space:nowrap"><tr><th>Logement</th>${allRubs.map(r=>`<th title="${esc(RUBLEGAL[r]||"")}" style="font-size:10px">${r.slice(0,12)}</th>`).join("")}<th>Total</th></tr>${bImp.map(b=>{const tot=rbs.map(r=>DB.depenses.filter(d=>AN(d)===anneeImpots&&rubOf(d.rubrique)===r&&d.bien===b.id).reduce((s,d)=>s+d.montant,0));const tt=tot.reduce((a2,b2)=>a2+b2,0);return `<tr><td>${b.nom}</td>${tot.map(t=>`<td>${t?eur(t):"—"}</td>`).join("")}<td><b>${eur(tt)}</b></td></tr>`}).join("")}<tr><td><b>Total</b></td>${allRubs.map(r=>`<td><b>${eur(DB.depenses.filter(d=>AN(d)===anneeImpots&&rubOf(d.rubrique)===r&&bImp.some(b=>b.id===d.bien)).reduce((s,d)=>s+d.montant,0))}</b></td>`).join("")}<td><b>${eur(DB.depenses.filter(d=>AN(d)===anneeImpots&&bImp.some(b=>b.id===d.bien)).reduce((s,d)=>s+d.montant,0))}</b></td></tr></table></div></div></div>
+ ${impDecl==="sci"
+  ?impSousBloc("🏢 2072 — SCI · résultat fiscal"+(anneeImpots?" "+anneeImpots:""),"Liasse 2072-S / 2072-SD, à reporter sur la 2065. Répartition possible par lot si la SCI déclare lot par lot.",DB.biens.filter(b=>regimeOf(b)==="sci"))
+  :impSousBloc("📍 2044 — Revenus fonciers · locations nues"+(anneeImpots?" "+anneeImpots:""),"Régime réel : loyers et charges déductibles ligne par ligne (2044).",DB.biens.filter(b=>regimeOf(b)==="nu"))
+  +impSousBloc("🏠 2031 — BIC · locations meublées"+(anneeImpots?" "+anneeImpots:""),"LMNP : liasse 2031 + report 2042-C-PRO (ou micro-BIC si recettes ≤ 77 000 €).",DB.biens.filter(b=>regimeOf(b)==="meuble"))}
  <div style="flex:1;min-width:280px">
  <div class="card"><b>👤 Utilisateurs & PIN</b>
   ${DB.users.map((u,i)=>`<div class="kv"><span>${u.nom} (${u.appareil})</span><span><input style="width:80px;margin:0" value="${u.pin}" onchange="DB.users[${i}].pin=this.value;save()"></span></div>`).join("")}
