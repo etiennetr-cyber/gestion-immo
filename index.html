@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.14.13";
+const VERSION="0.14.14";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -185,6 +185,9 @@ function echeances(){
  [[8,30],[11,30]].forEach(m=>out.push({d:new Date(Y,m[0],m[1]),t:"Charges copro trimestrielles",c:"orange"}));
  out.push({d:new Date(Y,9,15),t:"Taxe foncière — avis à déposer",c:"yellow"});
  out.push({d:new Date(Y,4,30),t:"Déclaration impôts (2042/2044/2072)",c:"green"});
+ const RUB223="223 · Assurance (PNO, GLI, impayés)";const Yp=Y-1;
+ const hasAss=(DB.depenses||[]).some(d=>String((d.annee||String(d.date||"").slice(0,4)))===String(Yp)&&rubOf(d.rubrique)===RUB223);
+ if(auj<=new Date(Y,4,31)&&!hasAss)out.push({d:new Date(auj.getFullYear(),auj.getMonth(),auj.getDate()),t:"Assurances PNO "+Yp+" : primes à enregistrer (rubrique 223) avant la déclaration",c:"red"});
  DB.biens.forEach(b=>{const al=loyerAlerte(b);if(al)out.push({d:new Date(auj.getFullYear(),auj.getMonth(),auj.getDate()),t:(al.c==="red"?"Loyer à relancer":"Loyer en retard")+" — "+b.nom,c:al.c,b:b.id});});
  return out.filter(e=>e.d>=new Date(auj.getFullYear(),auj.getMonth(),auj.getDate())).sort((a,b)=>a.d-b.d).slice(0,14);}
 
@@ -442,6 +445,7 @@ function ficheBien(){
 let formDep={};
 function vueDep(bid){view="dep";formDep={bien:bid||"",date:new Date().toISOString().slice(0,10),rubrique:"224 · Entretien et réparations"};render();}
 function vueDepMag(m){formDep.fournisseur=m[0];formDep.rubrique="224 · Entretien et réparations";render();}
+function vueDepRub(r){formDep.rubrique=r;render();}
 function saveDep(){
  const m=parseFloat(prompt("Montant en € ?",""));if(!m||m<=0)return;
  DB.depenses.push({bien:formDep.bien,montant:m,date:formDep.date,fournisseur:formDep.fournisseur||"",rubrique:document.getElementById("rub").value,desc:"",annee:+formDep.date.slice(0,4)});
@@ -449,6 +453,7 @@ function saveDep(){
 function formDepHtml(){
  return `<button class="ret" onclick="go('accueil')">←</button>
  <div class="card"><b>Nouvelle dépense</b>
+  <h3>Assurance du bien (déductible ligne 223)</h3><div class="grid"><button class="pastille" style="background:#0e7490" onclick="vueDepRub('223 · Assurance (PNO, GLI, impayés)')"><span class="ico">🛡️</span>PNO / GLI${formDep.rubrique==='223 · Assurance (PNO, GLI, impayés)'?' ✓':''}</button></div>  <div style="font-size:10px;color:var(--gris);margin-top:4px">Prime PNO (propriétaire non occupant) ou GLI : à enregistrer dès réception de l'échéancier ou du paiement annuel — déductible des revenus fonciers (2044 ligne 223 / 2072).</div>
   <h3>Magasin habituel</h3><div class="grid">
   ${MAGASINS.map(m=>`<button class="pastille" style="background:${m[1]}" onclick='vueDepMag(${JSON.stringify(m)})'><span class="ico">🛒</span>${m[0]}${formDep.fournisseur===m[0]?" ✓":""}</button>`).join("")}</div>
   <h3>Autre fournisseur</h3>
