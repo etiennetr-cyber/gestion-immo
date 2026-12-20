@@ -500,3 +500,1344 @@ function rcNbCalc(){var nb=document.getElementById("rc_nb"),lo=document.getEleme
 function recCalc(){const sel=document.getElementById("rb2");if(!sel)return;const b=DB.biens.find(x=>x.id===sel.value);if(!b)return;
  const l=document.getElementById("rc_l"),c=document.getElementById("rc_c"),t=document.getElementById("rc_t");
  if(l)l.textContent=b.loyer?eur(b.loyer):"—";if(c)c.textContent=b.charges?eur(b.charges):"—";if(t)t.textContent=eur((b.loyer||0)+(b.charges||0));}
+function mvEdit(di){const d=DB.depenses[di];if(!d)return;
+ openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>✎ Modifier la dépense</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
+ +fld("Date",d.date,"me_dt","date")+fld("Montant (€)",d.montant,"me_mt")+fld("Fournisseur / entreprise",d.fournisseur,"me_fo")
+ +'<label>Rubrique fiscale</label><select id="me_rb">'+[...new Set([...RUBRIQUES,...DB.depenses.map(x=>x.rubrique).filter(Boolean),d.rubrique].filter(Boolean))].map(r=>'<option'+(r===d.rubrique?' selected':'')+'>'+esc(r)+'</option>').join('')+'</select>'
+ +fld("Description",d.desc,"me_ds")
+ +'<button class="btn g grand" onclick="mvSaveDep('+di+')">💾 Enregistrer</button><button class="btn r grand" onclick="mvDelDep('+di+')">🗑 Supprimer la dépense</button>');}
+function mvSaveDep(di){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};const d=DB.depenses[di];if(!d)return;
+ d.date=v("me_dt");d.montant=parseFloat(v("me_mt").replace(",","."))||d.montant;d.fournisseur=v("me_fo");d.rubrique=document.getElementById("me_rb").value;d.desc=v("me_ds");d.annee=+d.date.slice(0,4);
+ save();closeModal();render();toast("Dépense modifiée ✓");}
+function mvDelDep(di){if(!confirm("Supprimer définitivement cette dépense ?"))return;DB.depenses.splice(di,1);save();closeModal();render();toast("Dépense supprimée");}
+function mvEditRec(ri){const rc=DB.recettes[ri];if(!rc)return;
+ openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>✎ Modifier la recette</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
+ +fld("Date du paiement",rc.date,"mr_dt","date")+fld("Montant encaissé (€)",rc.montant,"mr_mt")+fld("Payeur / libellé",rc.loc,"mr_loc")
+ +'<button class="btn g grand" onclick="mvSaveRec('+ri+')">💾 Enregistrer</button><button class="btn r grand" onclick="mvDelRec('+ri+')">🗑 Supprimer la recette</button>');}
+function mvSaveRec(ri){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};const rc=DB.recettes[ri];if(!rc)return;const oldD=rc.date,oldM=rc.montant;
+ rc.date=v("mr_dt");rc.montant=parseFloat(v("mr_mt").replace(",","."))||rc.montant;rc.loc=v("mr_loc");rc.annee=+rc.date.slice(0,4);
+ DB.quittances.forEach(q=>{if(q.bien===rc.bien&&q.date===oldD&&Math.abs((q.montant||0)-oldM)<0.01){q.date=rc.date;q.montant=rc.montant;q.mois=new Date(rc.date).toLocaleDateString("fr-FR",{month:"long",year:"numeric"});}});
+ save();closeModal();render();toast("Recette modifiée ✓");}
+function mvDelRec(ri){const rc=DB.recettes[ri];if(!rc)return;
+ const avecQuit=DB.quittances.some(q=>q.bien===rc.bien&&q.date===rc.date&&Math.abs((q.montant||0)-rc.montant)<0.01);
+ if(!confirm("Supprimer la recette"+(avecQuit?" ET la quittance associée":"")+" ?"))return;
+ DB.quittances=DB.quittances.filter(q=>!(q.bien===rc.bien&&q.date===rc.date&&Math.abs((q.montant||0)-rc.montant)<0.01));
+ DB.recettes.splice(ri,1);save();closeModal();render();toast("Recette supprimée");}
+let impPh=null,impNom="",impTaille=0;
+function importModal(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;impPh=null;impNom="";
+ openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">📥 Documents du logement</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
+ +'<div style="font-size:12px;color:var(--gris);margin-bottom:6px">'+esc(b.nom)+'</div>'
+ +'<label class="btn" style="cursor:pointer;text-align:center">📄 Choisir un fichier (PDF, Word, photo de facture…)<input type="file" accept=".pdf,.doc,.docx,image/*" style="display:none" onchange="impPick(\''+bid+'\',this)"></label>'
+ +'<div id="imp_w"></div>'
+ +((DB.docs||[]).filter(d=>d.bien===bid).map(d=>'<div class="kv"><span>'+(d.thumb?'<img src="'+d.thumb+'" style="height:30px;vertical-align:middle;border-radius:4px"> ':'📄 ')+esc(d.nom)+' <small style="font-weight:400;color:var(--gris)">· '+fmtD(d.date)+' · '+esc(d.type||"—")+'</small></span><span><button class="btn r" style="padding:2px 8px" onclick="delDoc(\''+bid+'\',\''+d.id+'\')">🗑</button></span></div>').join('')||'<div style="font-size:12px;color:var(--gris)">Aucun document importé pour ce logement.</div>'));}
+function impPick(bid,input){const f=input.files[0];if(!f)return;impNom=f.name;impTaille=f.size;
+ const isImg=/^image\//.test(f.type),isPdf=/pdf/i.test(f.type);
+ const analyse=(txt)=>{const src=(impNom+" "+(txt||"")).replace(/[_\/]/g," ");
+  const mts=[...src.matchAll(/(\d[\d\u00a0\s]{0,8}[.,]\d{2})\s*(?:€|EUR)/gi)].map(m=>parseFloat(m[1].replace(/[\s\u00a0]/g,"").replace(",",".")));
+  const mt=mts.length?Math.max(...mts):0;
+  const dm=src.match(/(\d{2})[\/\.-](\d{2})[\/\.-](20\d{2})/);const dt=dm?dm[3]+"-"+dm[2]+"-"+dm[1]:new Date().toISOString().slice(0,10);
+  const fo=impNom.replace(/\.[a-z0-9]+$/i,"").replace(/[\d_\-]+/g," ").trim();
+  const w=document.getElementById("imp_w");if(w)w.innerHTML='<div class="kv"><span>Fichier</span><span style="font-weight:400;font-size:11px">'+esc(f.name)+' · '+Math.round(f.size/1024)+' Ko</span></div>'
+   +'<label>Type de document</label><select id="imp_ty"><option value="facture">Facture → créer la dépense</option><option value="devis">Devis</option><option value="diagnostic">Diagnostic</option><option value="autre">Autre</option></select>'
+   +fld("Date du document",dt,"imp_dt","date")+fld("Montant (€)",mt||"","imp_mt")+fld("Fournisseur / entreprise",fo,"imp_fo")
+   +'<label>Rubrique fiscale (si facture)</label><select id="imp_rb">'+[...new Set([...RUBRIQUES,...(DB.depenses||[]).map(d=>d.rubrique).filter(Boolean)])].map(rr=>'<option>'+esc(rr)+'</option>').join('')+'</select>'
+   +(mt?'<div class="pill b">Montant détecté : '+eur(mt)+'</div>':"")
+   +'<button class="btn g grand" onclick="impSave(\''+bid+'\')">💾 Enregistrer le document</button>'
+   +(txt?'<div style="font-size:10px;color:var(--gris);margin-top:6px">Extrait du document : '+esc(txt.slice(0,180))+'…</div>':'<div style="font-size:10px;color:var(--gris);margin-top:6px">Analyse par nom de fichier — vérifie les champs avant d\u2019enregistrer.</div>');};
+ if(isImg){const rd=new FileReader();rd.onload=e=>{const img=new Image();img.onload=()=>{const c=document.createElement("canvas"),max=900,s=Math.min(max/img.width,max/img.height,1);c.width=img.width*s;c.height=img.height*s;c.getContext("2d").drawImage(img,0,0,c.width,c.height);impPh=c.toDataURL("image/jpeg",.55);analyse("");};img.src=e.target.result;};rd.readAsDataURL(f);return;}
+ if(isPdf){const rp=new FileReader();rp.onload=async e=>{let txt="";try{const u8=new Uint8Array(e.target.result);let s="";for(let i2=0;i2<u8.length;i2++)s+=String.fromCharCode(u8[i2]);
+   let idx=0,all="";
+   while(true){const st=s.indexOf("stream",idx);if(st<0)break;let a=st+6;if(s[a]==="\n")a++;if(s[a]==="\r")a++;const en=s.indexOf("endstream",a);if(en<0)break;const chunk=u8.subarray(a,en);idx=en+9;
+    let out="";
+    if(typeof DecompressionStream!=="undefined"){try{const resp=new Response(new Blob([chunk]).stream().pipeThrough(new DecompressionStream("deflate")));out=new TextDecoder().decode(await resp.arrayBuffer());}catch(err){}}
+    if(!out)out=s.slice(a,en);
+    all+=out+"\n";}
+   txt=(all.match(/\((?:\\.|[^\\()]){1,}\)/g)||[]).join(" ").replace(/[()\\]/g," ").replace(/\s+/g," ").trim();
+  }catch(err){}
+  analyse(txt);};rp.readAsArrayBuffer(f);return;}
+ analyse("");}
+function impSave(bid){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};
+ const mt=parseFloat(v("imp_mt").replace(",","."))||0,dt=v("imp_dt")||new Date().toISOString().slice(0,10);
+ DB.docs=DB.docs||[];
+ DB.docs.push({id:"doc"+Date.now()+Math.floor(Math.random()*1e4),bien:bid,nom:impNom,taille:impTaille||0,type:v("imp_ty"),date:dt,fournisseur:v("imp_fo"),montant:mt,thumb:impPh,ajout:new Date().toISOString()});
+ if(v("imp_ty")==="facture"&&mt>0){DB.depenses.push({bien:bid,montant:mt,date:dt,fournisseur:v("imp_fo"),rubrique:document.getElementById("imp_rb").value,desc:impNom,annee:+dt.slice(0,4)});toast("Document enregistré + dépense créée ✓");}
+ else toast("Document enregistré ✓");
+ impPh=null;impNom="";save();closeModal();render();}
+function delDoc(bid,did){if(!confirm("Supprimer ce document de la base ? (l\u2019original sur ton ordinateur n\u2019est pas touché)"))return;DB.docs=(DB.docs||[]).filter(d=>d.id!==did);save();importModal(bid);}
+function dbxTok(){return (localStorage.getItem("dbx_token")||"").replace(/[^\x21-\x7E]/g,"").trim();}
+function dbxSetTok(v){v=(v||"").replace(/[^\x21-\x7E]/g,"").trim();v?localStorage.setItem("dbx_token",v):localStorage.removeItem("dbx_token");}
+function dbxRefreshTok(){return (localStorage.getItem("dbx_refresh")||"").trim();}
+function dbxClientId(){return (localStorage.getItem("dbx_client")||"").trim();}
+function dbxRedirect(){let p=window.location.pathname||"/";if(/index\.html$/i.test(p))p=p.replace(/index\.html$/i,"");return window.location.origin+p;}
+function dbxCfg(){if(!DB.dbx)DB.dbx={dnom:"GestionImmo",edlDnom:"Immo-GitHub",auto:false};return DB.dbx;}
+function dbxPath(nom){const d=String(dbxCfg().dnom||"GestionImmo").trim();return "/"+d.replace(/\/+$/,"").replace(/^\/+/, "")+"/"+nom;}
+function dbxBaseNom(){const n=String(dbxCfg().bnom||"").trim().replace(/^\/+/, "");return (n&&/\.json$/i.test(n))?n:"base-immo.json";}
+async function dbxListeBases(){try{const r=await dbxReq("https://api.dropboxapi.com/2/files/list_folder",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:"/"+String(dbxCfg().dnom||"GestionImmo").trim().replace(/^\/+/, "").replace(/\/+$/,""),recursive:false,limit:100})});
+ if(!r||!r.ok)return [];const j=JSON.parse(await r.text());
+ return (j.entries||[]).filter(function(e){return e[".tag"]==="file"&&/\.json$/i.test(e.name||"")&&/base|immo/i.test(e.name||"");}).sort(function(a,b){return String(b.server_modified||"").localeCompare(String(a.server_modified||""));});}catch(e){return [];}}
+function dbxB64u(bytes){let s="";bytes.forEach(b=>s+=String.fromCharCode(b));return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
+async function dbxChallenge(v){const d=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v));return dbxB64u(new Uint8Array(d));}
+function dbxVerifier(){return dbxB64u(crypto.getRandomValues(new Uint8Array(32)));}
+async function dbxAuthorize(){const ck=dbxClientId();
+ if(!ck){toast("\u26A0\uFE0F Renseigne d'abord la cl\u00E9 de l'application (App key)");return;}
+ const v=dbxVerifier();localStorage.setItem("dbx_pkce",v);localStorage.removeItem("dbx_token");localStorage.removeItem("dbx_refresh");
+ const ch=await dbxChallenge(v);
+ window.location.href="https://www.dropbox.com/oauth2/authorize?client_id="+encodeURIComponent(ck)+"&response_type=code&redirect_uri="+encodeURIComponent(dbxRedirect())+"&code_challenge="+ch+"&code_challenge_method=S256&token_access_type=offline";}
+async function dbxTokenReq(params){const ck=dbxClientId();
+ const r=await fetch("https://api.dropboxapi.com/oauth2/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:Object.keys(params).map(function(k){return encodeURIComponent(k)+"="+encodeURIComponent(params[k]);}).join("&")+"&client_id="+encodeURIComponent(ck)});
+ const t=await r.text();if(!r.ok)throw new Error("HTTP "+r.status+" \u2014 "+t.slice(0,140));
+ const j=JSON.parse(t);
+ if(j.access_token)localStorage.setItem("dbx_token",j.access_token);
+ if(j.refresh_token)localStorage.setItem("dbx_refresh",j.refresh_token);
+ if(j.expires_in)localStorage.setItem("dbx_exp",String(Date.now()+(j.expires_in-120)*1000));
+ return j;}
+async function dbxOauthCallback(){const q=new URLSearchParams(window.location.search);
+ if(!q.get("code")){if(q.get("error")){if(window.history&&window.history.replaceState)window.history.replaceState(null,"",window.location.pathname);toast("\u26A0\uFE0F Dropbox a refus\u00E9 la connexion : "+(q.get("error_description")||q.get("error"))+" \u2014 v\u00E9rifie l\u2019URL de l\u2019appli et le redirect URI dans la console Dropbox");}return false;}
+ if(window.history&&window.history.replaceState)window.history.replaceState(null,"",window.location.pathname);
+ const v=localStorage.getItem("dbx_pkce")||"";
+ try{await dbxTokenReq({code:q.get("code"),grant_type:"authorization_code",code_verifier:v,redirect_uri:dbxRedirect()});
+  toast("\u2705 Dropbox autoris\u00E9 \u2014 jetons renouvel\u00E9s automatiquement");render();return true;}
+ catch(e){toast("\u26A0\uFE0F Autorisation Dropbox : "+e.message);return false;}}
+async function dbxRefresh(){if(!dbxRefreshTok()||!dbxClientId())return false;
+ try{await dbxTokenReq({grant_type:"refresh_token",refresh_token:dbxRefreshTok(),code_verifier:(localStorage.getItem("dbx_pkce")||"")});return true;}
+ catch(e){return false;}}
+async function dbxEnsure(){const exp=Number(localStorage.getItem("dbx_exp")||0);
+ if(dbxTok()&&(!exp||Date.now()<exp))return dbxTok();
+ if(dbxRefreshTok()&&await dbxRefresh())return dbxTok();
+ return dbxTok();}
+async function dbxReq(url,opts){opts=opts||{};opts.headers=Object.assign({},opts.headers||{});
+ const tok=await dbxEnsure();
+ if(!tok){toast("\u26A0\uFE0F Dropbox non configur\u00E9 (R\u00E9glages)");return null;}
+ opts.headers.Authorization="Bearer "+tok;
+ let r=await fetch(url,opts);
+ if(r.status===401){if(await dbxRefresh()){opts.headers.Authorization="Bearer "+dbxTok();r=await fetch(url,opts);}
+  else toast("\u26A0\uFE0F Jeton Dropbox expir\u00E9 \u2014 R\u00E9glages \u2192 \uD83D\uDD17 Autoriser Dropbox");}
+ return r;}
+async function dbxTest(){const tk=document.getElementById("dbx_tok");if(tk&&tk.value.trim())dbxSetTok(tk.value.trim());
+ if(!dbxTok()&&!dbxRefreshTok()){toast("\u26A0\uFE0F Dropbox non configur\u00E9 (R\u00E9glages)");return;}
+ try{const r=await dbxReq("https://api.dropboxapi.com/2/users/get_current_account",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  if(!r)return;
+  const t=await r.text();if(!r.ok)throw new Error("HTTP "+r.status+" \u2014 "+t.slice(0,120));
+  let j=null;try{j=JSON.parse(t);}catch(e){}
+  toast("\u2705 Jeton valide \u2014 "+((j&&j.name&&j.name.display_name)||j.email||"compte OK"));render();}catch(e){toast("\u26A0\uFE0F Jeton : "+e.message);}}
+async function dbxPush(force){window.__dbxPend=false;const auto=!!window.__dbxAutoCtxt;window.__dbxAutoCtxt=false;if(!dbxTok()&&!dbxRefreshTok()){toast("\u26A0\uFE0F Dropbox non configur\u00E9 (R\u00E9glages)");return;}
+ try{let sm=null;const cur=dbxPath(dbxBaseNom());
+  const vues=[cur,dbxPath("base-gestion-immo.json")];
+  for(let vi=0;vi<vues.length;vi++){try{const m=await dbxReq("https://api.dropboxapi.com/2/files/get_metadata",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:vues[vi],include_deleted:false})});
+   if(m&&m.ok){const mj=JSON.parse(await m.text());if(mj.server_modified&&(!sm||mj.server_modified>sm))sm=mj.server_modified;}}catch(e2){}}
+  const lp=localStorage.getItem("dbx_last_pull");
+  if(sm&&lp&&sm>lp&&!force){
+   const dTxt=String(sm).slice(0,16).replace("T"," ")+" UTC";
+   const lTxt=DB._dbx_sync?(String(DB._dbx_sync).slice(0,16).replace("T"," ")+" (locale)"):"modifications locales non envoy\u00E9es";
+   if(auto){toast("\u26A0\uFE0F Version Dropbox plus r\u00E9cente ("+dTxt+") \u2014 synchro auto annul\u00E9e \u2192 R\u00E9glages \u2192 \u2601\uFE0F Envoyer la base pour choisir");return;}
+   openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>\u26A0\uFE0F Deux versions de la base</b><button class='btn r' style='margin:0' onclick='closeModal()'>\u2715</button></div>"
+    +"<div class='kv'><span>\u2601\uFE0F Base Dropbox (plus r\u00E9cente)</span><span style='font-weight:700'>"+dTxt+"</span></div>"
+    +"<div class='kv'><span>\ud83d\udcf1 Base locale de ce t\u00E9l\u00E9phone</span><span style='font-weight:700'>"+lTxt+"</span></div>"
+    +"<div style='font-size:12px;color:var(--gris);margin:8px 0'>Choisis : r\u00E9cup\u00E9rer la base Dropbox (remplace ce t\u00E9l\u00E9phone) ou envoyer quand m\u00EAme (\u00E9crase Dropbox). L\u2019ancienne base Dropbox est archiv\u00E9e automatiquement avant \u00E9crasement.</div>"
+    +"<button class='btn g grand' onclick='closeModal();dbxPush(true)'>\u2601\uFE0F Envoyer quand m\u00EAme (\u00E9craser Dropbox)</button>"
+    +"<button class='btn grand' onclick='closeModal();dbxPull()'>\u2B07\uFE0F R\u00E9cup\u00E9rer la base Dropbox (remplace le t\u00E9l\u00E9phone)</button>");
+   return;}
+  try{const m0=await dbxReq("https://api.dropboxapi.com/2/files/get_metadata",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:cur,include_deleted:false})});
+   if(m0&&m0.ok){const dd=new Date(),pd=n=>String(n).padStart(2,"0");
+    const arch="/"+String(dbxCfg().dnom||"GestionImmo").trim().replace(/^\/+/, "").replace(/\/+$/,"")+"/archives/"+dbxBaseNom().replace(/\.json$/i,"")+"-"+dd.getFullYear()+pd(dd.getMonth()+1)+pd(dd.getDate())+"-"+pd(dd.getHours())+pd(dd.getMinutes())+pd(dd.getSeconds())+".json";
+    await dbxReq("https://api.dropboxapi.com/2/files/copy_v2",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({from_path:cur,to_path:arch,autorename:true})});}}catch(e5){}
+  const corps=JSON.stringify(Object.assign({},DB,{_dbx_sync:new Date().toISOString()}));
+  const r=await dbxReq("https://content.dropboxapi.com/2/files/upload",{method:"POST",headers:{"Content-Type":"application/octet-stream","Dropbox-API-Arg":JSON.stringify({path:cur,mode:"overwrite",mute:false})},body:corps});
+  if(!r)return;
+  const t=await r.text();if(!r.ok)throw new Error("HTTP "+r.status+" \u2014 "+t.slice(0,140));
+  localStorage.setItem("dbx_last",new Date().toISOString());
+  try{const m2=await dbxReq("https://api.dropboxapi.com/2/files/get_metadata",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:cur})});if(m2&&m2.ok){const sm2=(JSON.parse(await m2.text())).server_modified||null;if(sm2)localStorage.setItem("dbx_last_pull",sm2);}}catch(e3){}
+  render();toast("\u2601\uFE0F Base envoy\u00E9e sur Dropbox \u2713");
+ }catch(e){toast("\u26A0\uFE0F Envoi Dropbox : "+e.message);}}
+function dbxFlush(){if(window.__dbxPend&&DB.dbx&&DB.dbx.auto&&(localStorage.getItem("dbx_token")||localStorage.getItem("dbx_refresh"))){clearTimeout(window.__dbxT);window.__dbxAutoCtxt=true;dbxPush();}}
+window.addEventListener("pagehide",dbxFlush);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")dbxFlush();});
+async function dbxPull(){if(!dbxTok()&&!dbxRefreshTok()){toast("\u26A0\uFE0F Dropbox non configur\u00E9 (R\u00E9glages)");return;}
+ try{let src=null;
+  const essais=[dbxPath(dbxBaseNom()),dbxPath("base-gestion-immo.json")];
+  for(let ei=0;ei<essais.length;ei++){const r=await dbxReq("https://content.dropboxapi.com/2/files/download",{method:"POST",headers:{"Dropbox-API-Arg":JSON.stringify({path:essais[ei]})}});
+   if(!r)return;
+   const t=await r.text();
+   if(r.ok){src={t:t,nom:essais[ei].split("/").pop(),sm:null};break;}
+   if(r.status!==409)throw new Error("HTTP "+r.status+" \u2014 "+t.slice(0,140));}
+  if(!src){const l=await dbxListeBases();
+   if(!l.length){toast("\u26A0\uFE0F Aucun fichier base .json trouv\u00E9 dans Dropbox/"+String(dbxCfg().dnom||"GestionImmo")+" \u2014 envoie d'abord la base");return;}
+   const r2=await dbxReq("https://content.dropboxapi.com/2/files/download",{method:"POST",headers:{"Dropbox-API-Arg":JSON.stringify({path:l[0].path_display})}});
+   if(!r2)return;
+   const t2=await r2.text();if(!r2.ok)throw new Error("HTTP "+r2.status+" \u2014 "+t2.slice(0,140));
+   src={t:t2,nom:l[0].name,sm:l[0].server_modified||null};
+   src.note=l.length+" fichier(s) dans le dossier, la plus r\u00E9cente prise";}
+  const d=JSON.parse(src.t);
+  if(!d.biens||!d.recettes){toast("\u26A0\uFE0F Fichier invalide");return;}
+  if(!confirm("Remplacer la base locale par la version Dropbox (\u00AB "+src.nom+" \u00BB, "+d.biens.length+" biens) ?"))return;
+  const cf=DB.dbx,synLoc=DB.syndics;DB=Object.assign({},d);if(cf)DB.dbx=cf;if((!DB.syndics||!DB.syndics.length)&&synLoc&&synLoc.length){DB.syndics=synLoc;}save();render();
+  if(src.sm)localStorage.setItem("dbx_last_pull",src.sm);
+  else{try{const m3=await dbxReq("https://api.dropboxapi.com/2/files/get_metadata",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:dbxPath(src.nom)})});if(m3&&m3.ok){const sm3=(JSON.parse(await m3.text())).server_modified||null;if(sm3)localStorage.setItem("dbx_last_pull",sm3);}}catch(e4){}}
+  toast("\u2B07\uFE0F Base r\u00E9cup\u00E9r\u00E9e : \u00AB "+src.nom+" \u00BB \u2713"+(src.note?" ("+src.note+")":""));
+ }catch(e){toast("\u26A0\uFE0F R\u00E9cup Dropbox : "+e.message);}}
+let RELOPEN={};
+function relTog(bid,cm){RELOPEN[bid+"|"+cm]=!RELOPEN[bid+"|"+cm];render();}
+function relHtml(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return"";
+ const rel=(DB.releves||[]).filter(r=>r.bien===bid);
+ const cms=[...new Set(rel.map(r=>r.compteur).filter(Boolean))];
+ let h="<div class='card'><b>📊 Compteurs & relevés</b>";
+ if(!cms.length)h+="<div style='font-size:12px;color:var(--gris)'>Aucun relevé. Ajoute un relevé (eau, gaz, électricité) pour démarrer l'historique.</div>";
+ cms.forEach(cm=>{const l=rel.filter(r=>r.compteur===cm).sort((a,c)=>(a.date||"").localeCompare(c.date||""));
+  const last=l[l.length-1],rop=!!RELOPEN[bid+"|"+cm];
+  h+="<h3 style='cursor:pointer' onclick=\"relTog('"+bid+"','"+String(cm).replace(/'/g,"&#39;")+"')\">"+(rop?"▾":"▸")+" "+esc(cm)+(last?" — dernier index <b>"+last.indice+"</b> le "+fmtD(last.date):"")+" <small style='font-weight:400;color:var(--gris)'>("+l.length+")</small></h3>";
+  const lst=rop?l:(last?[last]:[]);
+  h+=lst.map(rr=>{const ix=(DB.releves||[]).indexOf(rr);const prev=l[l.indexOf(rr)-1];const d=prev?Math.round((rr.indice-prev.indice)*100)/100:null;
+   return "<div class='kv'><span>"+fmtD(rr.date)+" · <b>"+rr.indice+"</b>"+(d!=null?" <small style='font-weight:400;color:var(--gris)'>(+"+d+")</small>":"")+"</span><span><button class='btn' style='padding:2px 8px' onclick=\"relModal('"+bid+"',"+ix+")\">✎</button> <button class='btn r' style='padding:2px 8px' onclick=\"relDel('"+bid+"',"+ix+")\">🗑</button></span></div>";}).reverse().join("");
+ });
+ h+="<button class='btn g grand' onclick=\"relModal('"+bid+"','new')\">＋ Ajouter un relevé</button>";
+ if(rel.some(r=>r.fluide==="eau")&&(b.syndic||b.statut==="Copro"))h+="<button class='btn grand' onclick=\"relSyndic('"+bid+"')\">✉️ Transmettre les relevés d'eau au syndic</button>";
+ return h+"</div>";}
+function relModal(bid,i){const rel=DB.releves||[];const r=(i!=="new"&&i>=0)?rel[i]:null;
+ const cms=[...new Set(rel.filter(x=>x.bien===bid).map(x=>x.compteur).filter(Boolean))];
+ openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>"+(r?"✎ Modifier le relevé":"＋ Nouveau relevé")+"</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +"<label>Compteur</label><select id='rl_cm' onchange=\"document.getElementById('rl_nc').style.display=this.value==='__new'?'block':'none'\"><option value='__new'>＋ Nouveau compteur</option>"+cms.map(c=>"<option value='"+esc(c)+"'"+((r&&r.compteur)===c?" selected":"")+">"+esc(c)+"</option>").join("")+"</select>"
+ +"<input id='rl_nc' placeholder='Nom / n° du compteur (ex. Eau résidence, 12CA155743)' style='display:none'>"
+ +"<label>Fluide</label><select id='rl_fl'>"+["eau","gaz","électricité","autre"].map(f=>"<option"+((r&&r.fluide)===f?" selected":"")+">"+f+"</option>").join("")+"</select>"
+ +fld("Date du relevé",r?r.date:new Date().toISOString().slice(0,10),"rl_dt","date")
+ +fld("Index du compteur",r?r.indice:"","rl_ix")
+ +"<label>Notes</label><textarea id='rl_no' rows='2'>"+esc(r&&r.notes)+"</textarea>"
+ +"<button class='btn g grand' onclick=\"relSave('"+bid+"',"+(r?i:-1)+")\">💾 Enregistrer</button>"+(r?"<button class='btn r grand' onclick=\"relDel('"+bid+"',"+i+")\">🗑 Supprimer</button>":""));
+ document.getElementById("rl_fl").value=(r&&r.fluide)||"eau";}
+function relSave(bid,i){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};
+ const cmSel=document.getElementById("rl_cm").value;
+ const cm=cmSel==="__new"?(v("rl_nc")||"Compteur"):cmSel;
+ const ix=parseFloat(v("rl_ix").replace(",","."));
+ if(isNaN(ix)){toast("Index invalide");return;}
+ const e={bien:bid,compteur:cm,fluide:document.getElementById("rl_fl").value,date:v("rl_dt")||new Date().toISOString().slice(0,10),indice:ix,notes:v("rl_no")};
+ if(!DB.releves)DB.releves=[];
+ if(i>=0)DB.releves[i]=e;else DB.releves.push(e);
+ save();closeModal();render();toast("Relevé enregistré ✓");}
+function relDel(bid,i){if(!confirm("Supprimer ce relevé ?"))return;DB.releves.splice(i,1);save();closeModal();render();toast("Relevé supprimé");}
+function relSyndic(bid){const b=DB.biens.find(x=>x.id===bid);const s=b.syndic||{};
+ const rel=(DB.releves||[]).filter(r=>r.bien===bid&&r.fluide==="eau");
+ const cms=[...new Set(rel.map(r=>r.compteur))];
+ const corps="Bonjour,\n\nVeuillez trouver ci-dessous les derniers relevés des compteurs d'eau ("+b.nom+") :\n\n"+cms.map(c=>{const l=rel.filter(r=>r.compteur===c).sort((a,x)=>(a.date||"").localeCompare(x.date||""));const last=l[l.length-1];return "- "+c+" : index "+last.indice+" au "+fmtD(last.date);}).join("\n")+"\n\nCordialement,\n"+(DB.proprio||"Le bailleur");
+ if(!s.mail){toast("⚠️ Pas d'email syndic — complète la fiche syndic");syndicModal(bid);return;}
+ mailTo(s.mail,"Relevés compteurs d'eau — "+b.nom,corps);}
+function actHtml(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return"";
+ const acts=(DB.actions||[]).filter(a=>a.bien===bid);
+ if(!acts.length)return"";
+ const fait=acts.filter(a=>a.etat==="fait").length;
+ const pr=n=>"⭐".repeat(Math.max(1,Math.min(3,+n||1)));
+ const et=a=>a.etat==="fait"?"<span class='pill ok'>Fait</span>":a.etat==="cours"?"<span class='pill b'>En cours</span>":"<span class='pill w'>À faire</span>";
+ const ord={Urgent:0,"0 à 1 an":1,"1 à 5 ans":2,"5 à 10 ans":3};
+ acts.sort((a,c)=>((a.etat==="fait")-(c.etat==="fait"))||(((ord[a.eche]!==undefined?ord[a.eche]:9)-(ord[c.eche]!==undefined?ord[c.eche]:9)))||(((+c.prio||1)-(+a.prio||1)))||(((+a.num||99)-(+c.num||99))));
+ let h="<div class='card'><b>🗂️ Plan d'actions travaux — "+fait+"/"+acts.length+" fait(s)</b>";
+ h+=acts.map(a=>{const ai=(DB.actions||[]).indexOf(a);
+  return "<div class='kv'><span>"+pr(a.prio)+" <b>"+esc(a.libelle)+"</b> <small style='font-weight:400;color:var(--gris)'>· "+esc(a.type||"")+" · "+esc(a.eche||"")+" · "+((a.cmin||a.cmax)?(a.cmin||0)+"-"+(a.cmax||0)+" €":"—")+"</small></span><span>"+et(a)+" <button class='btn' style='padding:2px 8px' onclick='actCycle("+ai+")'>↻</button><button class='btn' style='padding:2px 8px' onclick=\"actModal('"+bid+"',"+ai+")\">✎</button></span></div>";}).join("");
+ h+="<button class='btn g grand' onclick=\"actModal('"+bid+"','new')\">＋ Ajouter une action</button></div>";
+ return h;}
+function actModal(bid,i){const acts=DB.actions||[];const a=(i!=="new"&&i>=0)?acts[i]:null;
+ const echs=["Urgent","0 à 1 an","1 à 5 ans","5 à 10 ans"];
+ openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>"+(a?"✎ Modifier l'action":"＋ Nouvelle action")+"</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +fld("Libellé des travaux",a&&a.libelle,"af_li")+fld("Type",a&&a.type,"af_ty")+fld("Catégorie",a&&a.cat,"af_ca")
+ +"<label>Priorité</label><select id='af_pr'>"+[1,2,3].map(p=>"<option value='"+p+"'"+(((a&&+a.prio)||2)===p?" selected":"")+">"+"⭐".repeat(p)+"</option>").join("")+"</select>"
+ +fld("Ouvrage concerné",a&&a.ouvrage,"af_ou")
+ +"<label>Échéance théorique</label><select id='af_ec'>"+echs.map(e=>"<option"+((a&&a.eche)===e?" selected":"")+">"+e+"</option>").join("")+"</select>"
+ +fld("Coût estimé min (€)",a&&a.cmin,"af_c1")+fld("Coût estimé max (€)",a&&a.cmax,"af_c2")
+ +"<label>État</label><select id='af_st'><option value='a_faire'"+(!a||a.etat==="a_faire"?" selected":"")+">À faire</option><option value='cours'"+(a&&a.etat==="cours"?" selected":"")+">En cours</option><option value='fait'"+(a&&a.etat==="fait"?" selected":"")+">Fait</option></select>"
+ +"<label>Notes (DPE, gain énergétique, devis…)</label><textarea id='af_no' rows='2'>"+esc(a&&a.notes)+"</textarea>"
+ +"<button class='btn g grand' onclick=\"actSave('"+bid+"',"+(a?i:-1)+")\">💾 Enregistrer</button>"+(a?"<button class='btn r grand' onclick=\"actDel('"+bid+"',"+i+")\">🗑 Supprimer</button>":""));}
+function actSave(bid,i){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};
+ const li=v("af_li");if(!li){toast("Libellé obligatoire");return;}
+ if(!DB.actions)DB.actions=[];
+ const e={bien:bid,libelle:li,type:v("af_ty"),cat:v("af_ca"),prio:+document.getElementById("af_pr").value,ouvrage:v("af_ou"),eche:document.getElementById("af_ec").value,cmin:parseFloat(v("af_c1").replace(",","."))||0,cmax:parseFloat(v("af_c2").replace(",","."))||0,etat:document.getElementById("af_st").value,notes:v("af_no")};
+ if(i>=0)DB.actions[i]=e;else{e.num=Math.max(0,...DB.actions.map(x=>+x.num||0))+1;DB.actions.push(e);}
+ save();closeModal();render();toast("Action enregistrée ✓");}
+function actCycle(i){const a=DB.actions[i];if(!a)return;
+ a.etat=a.etat==="a_faire"?"cours":a.etat==="cours"?"fait":"a_faire";
+ save();render();toast("Action : "+(a.etat==="fait"?"faite ✓":a.etat==="cours"?"en cours":"à faire"));}
+function actDel(bid,i){if(!confirm("Supprimer cette action ?"))return;DB.actions.splice(i,1);save();closeModal();render();toast("Action supprimée");}
+function demHtml(bid){const ds=(DB.demandes||[]).filter(d=>d.bien===bid);
+ let h="<div class='card'><b>📮 Suivi des demandes</b>";
+ if(!ds.length)h+="<div style='font-size:12px;color:var(--gris)'>Aucune demande suivie. Trace ici tes demandes (attestation, régularisation, travaux…) pour montrer ton avancement.</div>";
+ h+=ds.map(d=>{const di=DB.demandes.indexOf(d);
+  const badge=d.etat==="reponse"?"✅ Réponse reçue le "+fmtD(d.dateRep||d.date):d.etat==="clos"?"✔️ Clôturée":"📮 <b>Demande en cours</b> — "+String(d.canal||"mail").toLowerCase()+" du "+fmtD(d.date);
+  return "<div class='kv'><span><b>"+esc(d.sujet||"Demande")+"</b><br><small style='font-weight:400;color:var(--gris)'>"+badge+(d.notes?" · "+esc(d.notes):"")+"</small></span><span>"+(d.etat==="cours"?"<button class='btn' style='padding:2px 8px' onclick='demRep("+di+")'>✅ Réponse</button> ":"")+"<button class='btn' style='padding:2px 8px' onclick='demModal(\""+bid+"\","+di+")'>✎</button></span></div>";}).join("");
+ h+="<button class='btn g grand' onclick='demModal(\""+bid+"\",\"new\")'>＋ Suivre une demande</button></div>";
+ return h;}
+function demModal(bid,i){const ds=DB.demandes||[];const d=(i!=="new"&&i>=0)?ds[i]:null;
+ openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>"+(d?"✎ Modifier la demande":"＋ Suivre une demande")+"</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +fld("Sujet (attestation, régul. charges…)",d&&d.sujet,"dm_su")
+ +"<label>Canal</label><select id='dm_ca'>"+["Mail","Courrier","Téléphone","En ligne","Autre"].map(c=>"<option"+(((d?d.canal:"Mail")===c)?" selected":"")+">"+c+"</option>").join("")+"</select>"
+ +"<label>Date de l'envoi</label><input type='date' id='dm_da' value='"+(d&&d.date||new Date().toISOString().slice(0,10))+"'>"
+ +"<label>État</label><select id='dm_st'><option value='cours'"+(!d||d.etat==="cours"?" selected":"")+">📮 Demande en cours</option><option value='reponse'"+(d&&d.etat==="reponse"?" selected":"")+">✅ Réponse reçue</option><option value='clos'"+(d&&d.etat==="clos"?" selected":"")+">✔️ Clôturée</option></select>"
+ +"<label>Date de la réponse</label><input type='date' id='dm_dr' value='"+(d&&d.dateRep||"")+"'>"
+ +"<label>Notes</label><textarea id='dm_no' rows='2'>"+esc(d&&d.notes)+"</textarea>"
+ +"<button class='btn g grand' onclick=\"demSave('"+bid+"',"+(d?i:-1)+")\">💾 Enregistrer</button>"+(d?"<button class='btn r grand' onclick=\"demDel('"+bid+"',"+i+")\">🗑 Supprimer</button>":""));}
+function demSave(bid,i){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};
+ const su=v("dm_su");if(!su){toast("Sujet obligatoire");return;}
+ if(!DB.demandes)DB.demandes=[];
+ const e={bien:bid,sujet:su,canal:document.getElementById("dm_ca").value,date:v("dm_da")||new Date().toISOString().slice(0,10),etat:document.getElementById("dm_st").value,dateRep:v("dm_dr"),notes:v("dm_no")};
+ if(e.etat==="reponse"&&!e.dateRep)e.dateRep=new Date().toISOString().slice(0,10);
+ if(i>=0)DB.demandes[i]=e;else DB.demandes.push(e);
+ save();closeModal();render();toast("Demande suivie ✓");}
+function demRep(i){const d=DB.demandes[i];if(!d)return;
+ d.etat="reponse";d.dateRep=new Date().toISOString().slice(0,10);
+ save();render();toast("✅ Réponse reçue le "+fmtD(d.dateRep));}
+function demDel(bid,i){if(!confirm("Supprimer ce suivi de demande ?"))return;DB.demandes.splice(i,1);save();closeModal();render();toast("Suivi supprimé");}
+function demLog(bid,sujet,canal){if(!DB.demandes)DB.demandes=[];
+ const today=new Date().toISOString().slice(0,10);
+ const ex=DB.demandes.find(d=>d.bien===bid&&d.sujet===sujet&&d.etat==="cours");
+ if(ex){ex.date=today;ex.canal=canal;}
+ else DB.demandes.push({bien:bid,sujet:sujet,canal:canal,date:today,etat:"cours"});
+ save();toast("📮 Demande en cours — "+String(canal).toLowerCase()+" du "+fmtD(today));}
+function assurGo(bid,mail,sujet,corps){demLog(bid,"Mise à jour attestation d'assurance","Mail");mailTo(mail,sujet,corps);}
+function mailAttrDem(bid,mail,sujet,corps){return ("assurGo("+JSON.stringify(String(bid))+","+JSON.stringify(String(mail))+","+JSON.stringify(String(sujet))+","+JSON.stringify(String(corps))+")").replace(/'/g,"&#39;");}
+function appHtml(bid){const as=(DB.appels||[]).filter(a=>(a.biens||[]).indexOf(bid)>=0);
+ let h="<div class='card'><b>🏢 Appels de fonds syndic</b>";
+ if(!as.length)h+="<div style='font-size:12px;color:var(--gris)'>Aucun appel de fonds. Enregistre l'appel reçu (un ou plusieurs lots) : l'outil te rappelle de payer et crée les dépenses syndic au moment du paiement.</div>";
+ const auj=new Date().toISOString().slice(0,10);
+ h+=as.map(a=>{const ai=DB.appels.indexOf(a);
+  const st=a.paye?"✅ Payé le "+fmtD(a.datePaye):(a.limite&&auj>addJ(a.limite,7)?"🔴 <b>À PAYER</b> — limite le "+fmtD(a.limite):a.limite?"Limite le "+fmtD(a.limite):"⏳ À payer (pas de date limite)");
+  return "<div class='kv'><span><b>"+esc(a.titre||"Appel de fonds")+"</b> · "+eur(a.montant||0)+"<br><small style='font-weight:400;color:var(--gris)'>"+st+" · "+(a.biens||[]).length+" lot(s)"+(a.notes?" · "+esc(a.notes):"")+"</small></span><span>"+(a.paye?"":"<button class='btn' style='padding:2px 8px' onclick='appelPaye("+ai+")'>✅ Payé</button> ")+"<button class='btn' style='padding:2px 8px' onclick='appelModal("+ai+",\""+bid+"\")'>✎</button></span></div>";}).join("");
+ h+="<button class='btn g grand' onclick='appelModal(-1,\""+bid+"\")'>＋ Enregistrer un appel de fonds</button></div>";
+ return h;}
+function addJ(iso,j){const d=new Date(iso);d.setDate(d.getDate()+j);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+function vueAppF(){view="appf";render();}
+function appFHtml(){const as=(DB.appels||[]);const unpaid=as.filter(a=>!a.paye).length;
+ let h="<button class='ret' onclick=\"go('accueil')\">←</button><h2>🏢 Appels de fonds syndic</h2>";
+ h+="<div class='card' style='font-size:12px;color:var(--gris)'>Tous les appels reçus des syndics, tous logements. Dès qu'un appel est marqué ✅ Payé, la dépense syndic est créée automatiquement dans la rubrique de CHAQUE logement concerné (parts égales, rubrique 229/230). "+(unpaid?"<b style='color:#b91c1c'>"+unpaid+" appel(s) à payer</b>":"Aucun appel en attente ✓")+"</div>";
+ h+="<div class='card'>"+(as.length?as.map(function(a,ai){const bn=(a.biens||[]).map(function(bid){const b=DB.biens.find(x=>x.id===bid);return b?b.nom:bid;}).join(" · ");
+  const st=a.paye?"✅ Payé le "+fmtD(a.datePaye)+(a.dep?" — dépense(s) créée(s) dans les lots":""):(a.limite?"⏳ À payer avant le "+fmtD(a.limite):"⏳ À payer");
+  return "<div class='kv'><span><b>"+esc(a.titre||"Appel")+"</b> · "+eur(a.montant||0)+"<br><small style='font-weight:400;color:var(--gris)'>"+esc(bn)+" · "+st+(a.notes?" · "+esc(a.notes):"")+"</small></span><span>"+(a.paye?"":"<button class='btn' style='padding:2px 8px' onclick='appelPaye("+ai+")'>✅ Payé</button> ")+"<button class='btn' style='padding:2px 8px' onclick='appelModal("+ai+",\""+((a.biens||[])[0]||"")+"\")'>✎</button></span></div>";}).join(""):"<div style='font-size:12px;color:var(--gris)'>Aucun appel de fonds enregistré.</div>");
+ h+="<button class='btn g grand' onclick='appelModal(-1,\"\")'>＋ Enregistrer un appel de fonds</button></div>";
+ return h;}
+function appelModal(i,bid){if(!DB.appels)DB.appels=[];const a=(i>=0)?DB.appels[i]:null;const pre=a?(a.biens||[]):[bid];
+ openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>"+(a?"✎ Modifier l'appel de fonds":"＋ Appel de fonds reçu")+"</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +fld("Titre / période (ex : T1 2027)",a&&a.titre,"ap_ti")
+ +"<label>Lots concernés (plusieurs = appel groupé)</label><div style='display:grid;grid-template-columns:1fr;gap:4px;margin:4px 0'>"+DB.biens.map(b=>"<label style='display:flex;align-items:center;gap:10px;font-weight:400;padding:6px 8px;border:1px solid var(--bord);border-radius:8px'><input type='checkbox' style='width:18px;height:18px;accent-color:var(--vert);flex:none' id='ap_b_"+b.id+"'"+(pre.indexOf(b.id)>=0?" checked":"")+"> "+esc(b.nom)+"</label>").join("")+"</div>"
+ +"<label>Date de réception</label><input type='date' id='ap_re' value='"+((a&&a.recu)||new Date().toISOString().slice(0,10))+"'>"
+ +"<label>Date limite de paiement</label><input type='date' id='ap_li' value='"+((a&&a.limite)||"")+"'>"
+ +fld("Montant total (€)",a&&a.montant,"ap_mo")
+ +"<label>Notes</label><textarea id='ap_no' rows='2'>"+esc(a&&a.notes)+"</textarea>"
+ +"<button class='btn g grand' onclick=\"appelSave("+i+",'"+bid+"')\">💾 Enregistrer</button>"+(a?"<button class='btn r grand' onclick=\"appelDel("+i+")\">🗑 Supprimer</button>":""));}
+function appelSave(i,bid){const v=id=>{const e=document.getElementById(id);return e?String(e.value).trim():"";};
+ const ti=v("ap_ti");if(!ti){toast("Titre obligatoire");return;}
+ const biens=DB.biens.filter(b=>{const e=document.getElementById("ap_b_"+b.id);return e&&e.checked;}).map(b=>b.id);
+ if(!biens.length){toast("Cocher au moins un lot");return;}
+ if(!DB.appels)DB.appels=[];
+ const e={biens:biens,titre:ti,recu:v("ap_re")||new Date().toISOString().slice(0,10),limite:v("ap_li"),montant:parseFloat(v("ap_mo").replace(",","."))||0,notes:v("ap_no"),paye:false,datePaye:"",dep:false};
+ if(i>=0){e.paye=DB.appels[i].paye;e.datePaye=DB.appels[i].datePaye;e.dep=DB.appels[i].dep;DB.appels[i]=e;}else DB.appels.push(e);
+ save();closeModal();render();toast("Appel de fonds enregistré ✓");}
+function appelPaye(i){const a=DB.appels[i];if(!a)return;
+ a.paye=true;a.datePaye=new Date().toISOString().slice(0,10);
+ if(!a.dep&&(a.biens||[]).length){const part=Math.round((a.montant/a.biens.length)*100)/100;
+  a.biens.forEach(bid2=>{DB.depenses.push({bien:bid2,montant:part,date:a.datePaye,fournisseur:"Syndic",rubrique:"229/230 · Syndic : provisions et régularisation",desc:a.titre,annee:+a.datePaye.slice(0,4)});});
+  a.dep=true;toast("✅ Payé — "+a.biens.length+" dépense(s) syndic créée(s) ("+eur(part)+" / lot)");}
+ else toast("✅ Payé le "+fmtD(a.datePaye));
+ save();render();}
+function appelDel(i){if(!confirm("Supprimer cet appel de fonds ?"))return;DB.appels.splice(i,1);save();closeModal();render();toast("Appel de fonds supprimé");}
+
+
+function mailTo(mail,sujet,corps){corps=String(corps||"");
+ const go=()=>{window.location.href="mailto:"+mail+"?subject="+encodeURIComponent(sujet||"")+"&body="+encodeURIComponent(corps);};
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(corps).then(()=>{toast("Corps du mail copié ✓ — colle-le (Ctrl+V) si le corps du mail ouvert est vide");go();},()=>{mailModal(corps);go();});}
+ else{mailModal(corps);go();}}
+function mailModal(corps){openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>✉️ Corps du mail</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +"<div style='font-size:12px;color:var(--gris);margin:6px 0'>Certaines applications mail vident le corps des longs mails — le texte est ci-dessous, copie-le puis colle-le dans le mail :</div>"
+ +"<textarea id='mm_tx' rows='10'>"+esc(corps)+"</textarea>"
+ +"<button class='btn g grand' onclick=\"var t=document.getElementById('mm_tx');t.select();try{navigator.clipboard.writeText(t.value)}catch(e){document.execCommand('copy')};toast('Corps copié ✓')\">📋 Copier le texte</button>");}
+function mailAttr(mail,sujet,corps){return ("mailTo("+JSON.stringify(String(mail))+","+JSON.stringify(String(sujet))+","+JSON.stringify(String(corps))+")").replace(/'/g,"&#39;");}
+function loyerMois(b){if(b.statut!=="Loué"||!b.loyer)return"";
+ const auj=new Date(),mm=auj.getFullYear()+"-"+String(auj.getMonth()+1).padStart(2,"0");
+ const paye=DB.recettes.some(rc=>rc.bien===b.id&&(rc.date||"").slice(0,7)===mm);
+ const quitt=DB.quittances.some(q=>q.bien===b.id&&(q.date||"").slice(0,7)===mm);
+ const ml=auj.toLocaleDateString("fr-FR",{month:"short"});
+ return "<span style='float:right;font-size:9px;background:"+(paye?"#16a34a":"#d97706")+";color:#fff;border-radius:6px;padding:1px 5px;margin-top:2px;margin-left:4px'>"+(paye?"✓":"⏳")+" "+ml+(quitt?" 🧾":"")+"</span>";}
+let quitIdx=null;
+function voirQuit(i){quitIdx=i;view="quit";render();}
+let recuIdx=null;
+function voirRecu(i){recuIdx=i;view="recu";render();}
+function bailleurCfg(){if(!DB.bailleur||typeof DB.bailleur!=="object")DB.bailleur={};return DB.bailleur;}
+function bailleurHtml(){const ba=bailleurCfg();
+ return fld("Nom du bailleur (affiché en en-tête et signature)",ba.nom||"","ba_no")
+ +fld("Adresse",ba.adresse||"","ba_ad")
+ +fld("Téléphone",ba.tel||"","ba_te")
+ +fld("Email",ba.mail||"","ba_ma")
+ +'<button class="btn g" onclick="bailleurSave()">💾 Enregistrer</button><div style="font-size:11px;color:var(--gris);margin-top:6px">Utilisée pour l\u2019en-tête des quittances et des reçus (style courrier). Stockée dans ta base privée (jamais dans le code public).</div>';}
+function bailleurSave(){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():""};DB.bailleur={nom:v("ba_no"),adresse:v("ba_ad"),tel:v("ba_te"),mail:v("ba_ma")};save();render();toast("Bailleur enregistré ✓");}
+function docEntete(baNom,ba,destNom,destAdr,destTel,titre){return '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px">'
+ +'<div><b>'+esc(baNom)+'</b><br>'+(ba.adresse?esc(ba.adresse).replace(/\n/g,"<br>")+"<br>":"")+(ba.tel?"Tél : "+esc(ba.tel)+"<br>":"")+(ba.mail?esc(ba.mail):"")+'</div>'
+ +'<div style="text-align:right">À l\u2019attention de<br><b>'+esc(destNom||"—")+'</b><br>'+esc(destAdr||"")+(destTel?'<br>Tél : '+esc(destTel):"")+'</div></div>'
+ +'<div style="text-align:right;margin-top:10px">Fait à Toulon, le '+new Date().toLocaleDateString("fr-FR")+'</div>'
+ +'<div style="text-align:center;font-weight:700;font-size:16px;margin:14px 0 6px">'+titre+'</div>';}
+function quittance(){const q=DB.quittances[quitIdx==null?DB.quittances.length-1:quitIdx],b=DB.biens.find(x=>x.id===q.bien),d=new Date().toLocaleDateString("fr-FR");
+ const ba=bailleurCfg(),baNom=ba.nom||DB.proprio||"le bailleur";
+ const det=(b.loyer?eur(b.loyer)+" de loyer principal":"")+(b.charges?" + "+eur(b.charges)+" de provisions pour charges":"");
+ const lo=DB.locataires.filter(x=>x.bienId===q.bien&&String(x.statut||"").includes("en place"))[0]||{};
+ const lm=lo.mail||"";
+ const mq=getModele("quittance"),rpt=s=>String(s||"").replace(/\{mois\}/g,q.mois).replace(/\{loc\}/g,q.loc||"").replace(/\{bien\}/g,b?b.nom:"").replace(/\{montant\}/g,eur(q.montant));
+ const td='style="border:1px solid #000;padding:4px 10px;font-size:13px"';
+ return `<button class="ret" onclick="go('accueil')">←</button>
+ <div class="card"><b>Quittance n° ${String(q.num).padStart(4,"0")} — ${q.mois}</b>
+ <div class="doc" style="white-space:normal;overflow-x:auto">
+ ${docEntete(baNom,ba,q.loc||lo.nom||"",b?esc(b.adresse||b.nom):"",lo.tel||"",esc("Quittance de loyer — "+q.mois))}
+ Je soussigné(e) <b>${esc(baNom)}</b>, propriétaire du logement situé <b>${b?esc(b.adresse||b.nom):""}</b> (${b?esc(b.nom):""}),<br>
+ déclare avoir reçu de <b>${esc(q.loc||lo.nom||"—")}</b> la somme de <b>${eur(q.montant)}</b>${det?", soit "+det:""},<br>
+ réglée le ${fmtD(q.date)} au titre du loyer et des charges du mois de <b>${q.mois}</b>,
+ <table style="border-collapse:collapse;margin:10px auto;min-width:280px">
+ <tr><td ${td}>Loyer principal (HC)</td><td ${td} style="text-align:right">${b&&b.loyer?eur(b.loyer):"—"}</td></tr>
+ <tr><td ${td}>Provisions pour charges</td><td ${td} style="text-align:right">${b&&b.charges?eur(b.charges):"—"}</td></tr>
+ <tr><td ${td}><b>Total réglé</b></td><td ${td} style="text-align:right"><b>${eur(q.montant)}</b></td></tr></table>
+ et lui en donne quittance, sous réserve de tous mes droits.
+ <div style="font-size:10px;color:#444;margin-top:10px">En cas de congé ou si l'intéressé n'a pas la qualité de locataire, le présent reçu ne constitue pas une quittance de loyer, mais un simple reçu d'indemnité d'occupation (art. 21, loi n° 89-462 du 6 juillet 1989).</div>
+ <div style="margin-top:14px">Signature : <b>${esc(baNom)}</b></div></div>
+ <button class="btn" onclick="docWordQuit()">📄 Word</button>
+ <button class="btn" onclick="docPrint(${JSON.stringify('Quittance '+q.mois+' - '+b.nom)})">🖨️ PDF</button>
+ ${lm?`<button class="btn" onclick="${mailAttr(lm,rpt(mq.titre),rpt(mq.corps))}">✉️ Envoyer par mail</button>`:""}
+ <button class="btn gr" onclick="quitIdx=null;go('accueil')">Terminer</button></div>`;}
+function recuHtml(){if(!DB.recus||!DB.recus.length)return '<button class="ret" onclick="go(\'accueil\')">←</button><div class="card">Aucun reçu de dépôt de garantie. Il est généré automatiquement quand tu enregistres une recette de nature « Dépôt de garantie (encaissement) ».</div>';
+ const g=DB.recus[recuIdx==null?DB.recus.length-1:recuIdx],b=DB.biens.find(x=>x.id===g.bien)||{};
+ const ba=bailleurCfg(),baNom=ba.nom||DB.proprio||"le bailleur";
+ const lo=DB.locataires.filter(x=>x.bienId===g.bien&&String(x.statut||"").includes("en place"))[0]||{};
+ const lm=lo.mail||"";
+ const mq=getModele("recu"),rpt=s=>String(s||"").replace(/\{loc\}/g,g.loc||lo.nom||"").replace(/\{bien\}/g,b.nom||"").replace(/\{montant\}/g,eur(g.montant)).replace(/\{mois\}/g,"");
+ const td='style="border:1px solid #000;padding:4px 10px;font-size:13px"';
+ return `<button class="ret" onclick="go('accueil')">←</button>
+ <div class="card"><b>Reçu de dépôt de garantie n° ${String(g.num).padStart(4,"0")}</b>
+ <div class="doc" style="white-space:normal;overflow-x:auto">
+ ${docEntete(baNom,ba,g.loc||lo.nom||"",b.adresse||b.nom||"",lo.tel||"","Reçu — dépôt de garantie")}
+ Je soussigné(e) <b>${esc(baNom)}</b>, propriétaire du logement situé <b>${esc(b.adresse||b.nom||"")}</b> (${esc(b.nom||"")}),<br>
+ déclare avoir reçu de <b>${esc(g.loc||lo.nom||"—")}</b> la somme de <b>${eur(g.montant)}</b>,<br>
+ réglée le ${fmtD(g.date)}, au titre du <b>dépôt de garantie</b> prévu à l'article 22 de la loi n° 89-462 du 6 juillet 1989, dont le montant n'excède pas un mois de loyer hors charges.
+ <table style="border-collapse:collapse;margin:10px auto;min-width:280px">
+ <tr><td ${td}>Dépôt de garantie</td><td ${td} style="text-align:right">${eur(g.montant)}</td></tr>
+ <tr><td ${td}><b>Total perçu</b></td><td ${td} style="text-align:right"><b>${eur(g.montant)}</b></td></tr></table>
+ Ce dépôt sera restitué dans un délai maximal de deux mois à compter de la remise des clés concomitante à l'état des lieux de sortie, déduction faite des sommes dont le locataire serait redevable (loyers et charges impayés, réparations locatives) et sous réserve de la régularisation des charges, intérêts de retard compris le cas échéant.
+ <div style="margin-top:14px">Signature : <b>${esc(baNom)}</b></div></div>
+ <button class="btn" onclick="docWordRecu()">📄 Word</button>
+ <button class="btn" onclick="docPrint(${JSON.stringify('Reçu dépôt de garantie - '+(b.nom||''))})">🖨️ PDF</button>
+ ${lm?`<button class="btn" onclick="${mailAttr(lm,rpt(mq.titre),rpt(mq.corps))}">✉️ Envoyer par mail</button>`:""}
+ <button class="btn gr" onclick="recuIdx=null;go('accueil')">Terminer</button></div>`;}
+
+let formTrv={};
+function vueTrv(bid){view="trv";formTrv={bien:bid||"",etat:"planifie"};render();}
+let trvPh=null,trvRecIdx=-1;
+function trvModal(etat){formTrv.etat=etat;
+ openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>'+(etat==="planifie"?"🔧 Planifier un travail":"✅ Travail réalisé (facture)")+'</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
+ +'<label>Logement</label><select id="tf_bid">'+DB.biens.map(x=>'<option value="'+x.id+'"'+(formTrv.bien===x.id?' selected':'')+'>'+esc(x.nom)+'</option>').join('')+'</select>'
+ +fld("Intitulé","", "tf_ti")
+ +fld("Date",new Date().toISOString().slice(0,10),"tf_dt","date")
+ +(etat!=="planifie"?fld("Montant de la facture (€)","","tf_mt")+fld("Fournisseur / entreprise","","tf_fo")
+  +'<label class="btn gr" style="cursor:pointer">📷 Photo de la facture<input type="file" accept="image/*" capture="environment" style="display:none" onchange="trvPhoto(this,\'tf_phw\')"></label><div id="tf_phw"></div>':"")
+ +'<button class="btn g grand" onclick="saveTrv()">💾 Enregistrer</button>');}
+function trvPhoto(input,wid){const f=input.files[0];if(!f)return;const r=new FileReader();
+ r.onload=e=>{const img=new Image();img.onload=()=>{const c=document.createElement("canvas"),max=900,s=Math.min(max/img.width,max/img.height,1);
+  c.width=img.width*s;c.height=img.height*s;c.getContext("2d").drawImage(img,0,0,c.width,c.height);trvPh=c.toDataURL("image/jpeg",.65);
+  const w=document.getElementById(wid);if(w)w.innerHTML='<img src="'+trvPh+'" style="width:100%;border-radius:8px">';};img.src=e.target.result;};r.readAsDataURL(f);}
+function saveTrv(){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};
+ const ti=v("tf_ti");if(!ti){toast("Intitulé obligatoire");return;}
+ const bid=v("tf_bid")||formTrv.bien,t={titre:ti,bien:bid,etat:formTrv.etat,date:v("tf_dt")||new Date().toISOString().slice(0,10)};
+ if(formTrv.etat!=="planifie"){const mt=parseFloat(v("tf_mt").replace(",","."))||0;
+  t.facture={date:t.date,montant:mt,fournisseur:v("tf_fo"),photo:trvPh};
+  if(mt>0)DB.depenses.push({bien:bid,montant:mt,date:t.date,fournisseur:v("tf_fo"),rubrique:"Travaux",desc:ti,annee:+t.date.slice(0,4)});}
+ trvPh=null;DB.travaux.push(t);save();closeModal();render();toast("Travail enregistré ✓");}
+function recTrv(i){const t=DB.travaux[i];if(!t)return;trvRecIdx=i;
+ openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>🧾 Réception de la facture</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
+ +'<div style="font-size:12px;color:var(--gris)">'+esc(t.titre)+' — '+(DB.biens.find(x=>x.id===t.bien)||{}).nom+'</div>'
+ +fld("Montant de la facture (€)","","rf_mt")+fld("Fournisseur / entreprise","","rf_fo")+fld("Date de réception",new Date().toISOString().slice(0,10),"rf_dt","date")
+ +'<label class="btn gr" style="cursor:pointer">📷 Photo / scan de la facture<input type="file" accept="image/*" capture="environment" style="display:none" onchange="trvPhoto(this,\'rf_phw\')"></label><div id="rf_phw"></div>'
+ +'<button class="btn g grand" onclick="trvRecSave()">💾 Enregistrer → travail réalisé</button>');}
+function trvRecSave(){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};
+ const t=DB.travaux[trvRecIdx];if(!t)return;const mt=parseFloat(v("rf_mt").replace(",","."))||0,dt=v("rf_dt")||new Date().toISOString().slice(0,10);
+ t.etat="realise";t.facture={date:dt,montant:mt,fournisseur:v("rf_fo"),photo:trvPh};
+ if(mt>0)DB.depenses.push({bien:t.bien,montant:mt,date:dt,fournisseur:v("rf_fo"),rubrique:"Travaux",desc:t.titre,annee:+dt.slice(0,4)});
+ trvPh=null;save();closeModal();render();toast("Facture intégrée, travail réalisé ✓");}
+function agCal(t,d,det,lieu){if(!d)return;const dt=d.replace(/-/g,"");const d2=new Date(d+"T00:00:00");d2.setDate(d2.getDate()+1);const dt2=d2.toISOString().slice(0,10).replace(/-/g,"");
+ const uid="immo-"+dt+"-"+String(t).toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,40);
+ const ics="BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//gestion-immo//FR\r\nBEGIN:VEVENT\r\nUID:"+uid+"\r\nDTSTAMP:"+new Date().toISOString().replace(/[-:]/g,"").slice(0,15)+"Z\r\nDTSTART;VALUE=DATE:"+dt+"\r\nDTEND;VALUE=DATE:"+dt2+"\r\nSUMMARY:"+String(t).replace(/[,;]/g," ")+"\r\nDESCRIPTION:"+String(det||"").replace(/[,;]/g," ").replace(/\r?\n/g," ")+"\r\nLOCATION:"+String(lieu||"").replace(/[,;]/g," ")+"\r\nEND:VEVENT\r\nEND:VCALENDAR";
+ if(ajtReady()){ajtUpload("rdv-immo-"+uid+".ics",ics).then(ok=>{if(ok)toast("📅 Envoyé dans l’agenda TJT — il apparaîtra après une synchro de l’agenda (bouton 🔁)");});return}
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([ics],{type:"text/calendar"}));a.download="rdv-gestion-immo.ics";a.click();toast("Fichier .ics téléchargé — connectez l’agenda TJT dans Réglages pour l’envoi automatique");}
+
+/* ---- Pont Agenda TJT : OAuth Dropbox dédié (jetons par appareil, jamais dans la base) ---- */
+function ajtKey(){return (localStorage.getItem("ajtImmoKey")||"").trim()}
+function ajtDossier(){return (localStorage.getItem("ajtImmoDossier")||"/AgendaTJT").trim()||"/AgendaTJT"}
+function ajtAccess(){return localStorage.getItem("ajtImmoAccess")||""}
+function ajtRefreshTok(){return localStorage.getItem("ajtImmoRefresh")||""}
+function ajtReady(){return !!(ajtAccess()||ajtRefreshTok())}
+async function ajtRenew(){const rf=ajtRefreshTok(),k=ajtKey();if(!rf||!k)return "";
+ const b=new URLSearchParams({grant_type:"refresh_token",refresh_token:rf,client_id:k});
+ const r=await fetch("https://api.dropboxapi.com/oauth2/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:b.toString()});
+ if(!r.ok)return "";const j=await r.json();localStorage.setItem("ajtImmoAccess",j.access_token);if(j.refresh_token)localStorage.setItem("ajtImmoRefresh",j.refresh_token);localStorage.setItem("ajtImmoExp",String(Date.now()+((j.expires_in||14400)-120)*1000));return j.access_token}
+async function ajtTok(){if(!ajtAccess())return "";if(!localStorage.getItem("ajtImmoExp")||+localStorage.getItem("ajtImmoExp")<Date.now()){const t=await ajtRenew();if(!t)return ""}return ajtAccess()}
+async function ajtApi(url,opts,reessai){const t=await ajtTok();if(!t)return null;
+ const r=await fetch(url,{method:opts.method||"GET",headers:Object.assign({},opts.headers||{},{Authorization:"Bearer "+t}),body:opts.body});
+ if(r.status===401&&reessai!==false){const t2=await ajtRenew();if(t2)return ajtApi(url,opts,false)}return r}
+function ajtConnect(){const k=ajtKey();if(!k){toast("Renseignez d’abord la clé de l’application Dropbox « Agenda TJT »");return}
+ const v=[].map.call(crypto.getRandomValues(new Uint8Array(48)),x=>("0"+x.toString(16)).slice(-2)).join("");
+ localStorage.setItem("ajtImmoVerifier",v);
+ crypto.subtle.digest("SHA-256",new TextEncoder().encode(v)).then(d=>{const ch=btoa(String.fromCharCode.apply(null,new Uint8Array(d))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+  const ru=location.origin+location.pathname.replace(/index\.html$/i,"");
+  location.href="https://www.dropbox.com/oauth2/authorize?client_id="+encodeURIComponent(k)+"&response_type=code&redirect_uri="+encodeURIComponent(ru)+"&token_access_type=offline&code_challenge="+ch+"&code_challenge_method=S256&state=ajtimmo"})}
+async function ajtGrab(){const q=new URLSearchParams(location.search);if(q.get("state")!=="ajtimmo")return;
+ const code=q.get("code");if(!code)return;const k=ajtKey(),v=localStorage.getItem("ajtImmoVerifier")||"";
+ const ru=location.origin+location.pathname.replace(/index\.html$/i,"");
+ try{const b=new URLSearchParams({code:code,grant_type:"authorization_code",code_verifier:v,client_id:k,redirect_uri:ru});
+  const r=await fetch("https://api.dropboxapi.com/oauth2/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:b.toString()});
+  if(!r.ok)throw new Error("échange refusé ("+r.status+")");const j=await r.json();
+  localStorage.setItem("ajtImmoAccess",j.access_token);if(j.refresh_token)localStorage.setItem("ajtImmoRefresh",j.refresh_token);localStorage.setItem("ajtImmoExp",String(Date.now()+((j.expires_in||14400)-120)*1000));
+  history.replaceState(null,"",ru);toast("✅ Agenda TJT connecté — renouvellement automatique");
+ }catch(e){toast("❌ Connexion Agenda TJT : "+e.message)}}
+async function ajtUpload(nom,contenu){const r=await ajtApi("https://content.dropboxapi.com/2/files/upload",{method:"POST",headers:{"Dropbox-API-Arg":JSON.stringify({path:ajtDossier()+"/Imports/"+nom,mode:"overwrite",mute:true}),"Content-Type":"application/octet-stream"},body:contenu});
+ if(!r){toast("⚠️ Agenda TJT non connecté (Réglages → 🔗 Agenda TJT)");return false}
+ if(!r.ok){toast("❌ Envoi agenda TJT refusé ("+r.status+")");return false}return true}
+function agTrv(i){const t=DB.travaux[i];if(!t)return;const b=DB.biens.find(x=>x.id===t.bien);agCal("🔧 "+t.titre,t.date,"Travail "+(t.etat==="planifie"?"planifié":"réalisé")+" — "+(b?b.nom:""),"");}
+function agEch(i){const l=echeances();const e=l[i];if(e)agCal(e.t,e.d,e.t,"");}
+function trvHtml(){return `<button class="ret" onclick="go('accueil')">←</button>
+ <div class="card"><b>Travaux</b>
+ <label>Logement</label><select id="rb3" onchange="formTrv.bien=this.value;render()"><option value="">Tous les logements</option>${DB.biens.map(b=>`<option value="${b.id}" ${formTrv.bien===b.id?"selected":""}>${b.nom}</option>`).join("")}</select>
+ <button class="btn grand" onclick="trvModal('planifie')">🔧 Planifier un travail</button>
+ <button class="btn g grand" onclick="trvModal('realise')">✅ Travail réalisé (facture intégrée)</button></div>
+ ${DB.travaux.length?`<div class="card"><b>Suivi</b>${DB.travaux.map((t,i)=>({t,i})).filter(o=>!formTrv.bien||o.t.bien===formTrv.bien).sort((a,c)=>(c.t.date||"").localeCompare(a.t.date||"")).map(o=>{const t=o.t,i=o.i;const b=DB.biens.find(x=>x.id===t.bien);
+  return `<div class="kv"><span>${t.etat==="planifie"?"🔧":"✅"} ${t.titre} · ${b?b.nom:"—"} · ${fmtD(t.date)}</span>
+  <span>${t.etat==="planifie"? `<button class="btn" style="padding:4px 8px" onclick="agTrv(${i})">📅</button><button class="btn" style="padding:4px 8px" onclick="recTrv(${i})">🧾 Facture reçue</button>`:`<span class="pill ok">Réalisé</span>`}</span></div>`}).join("")}</div>`:""}`;}
+
+/* ---- EDL (photos + signature) ---- */
+let edl=null;
+const CLES_TYPES=["Entrée immeuble","Entrée appartement","Boîte aux lettres","Local à vélos","Portail / garage","Local technique","Autre"];
+function isCles(p){return /cl[\u00e9e]/i.test(p.nom||"");}
+function isCompt(p){return /compteur/i.test(p.nom||"");}
+function isDivers(p){return /divers/i.test(p.nom||"");}
+function isClesNom(n){return /cl[\u00e9e]/i.test(n||"");}
+function isComptNom(n){return /compteur/i.test(n||"");}
+function cptKey(lab){const k=(lab||"").toLowerCase();
+ if(/relev[ée]e?/.test(k)&&/sort/.test(k))return "eauRelS";
+ if(/s[ée]rie/.test(k)&&/eau/.test(k))return "eauSerie";
+ if(/localisation/.test(k))return "eauLoc";
+ if(/relev[ée]/.test(k))return "eauRel";
+ if(/fonctionnement/.test(k)&&/eau/.test(k))return "eauFonct";
+ if(/[ée]tat/.test(k)&&/eau/.test(k))return "eauEtat";
+ if(/linky|prm/.test(k))return "edfRef";
+ if(/pleine/.test(k))return "edfHP";
+ if(/creuse/.test(k))return "edfHC";
+ if(/[ée]tat/.test(k)&&/[ée]lec/.test(k))return "edfEtat";
+ if(/fonctionnement/.test(k)&&/[ée]lec/.test(k))return "edfFonct";
+ if(/type/.test(k))return "ballonType";
+ if(/emplacement/.test(k))return "ballonLoc";
+ if(/[ée]tat/.test(k))return "ballonEtat";
+ if(/fonctionnement/.test(k))return "ballonFonct";
+ return null;}
+function pEtat(p){return p.etat||(p.surf&&[p.surf.pl,p.surf.mu,p.surf.so].filter(Boolean).join(" · "))||"";}
+function pRev(p){return p.rev||"";}
+function vueEDL(bid,type){
+ const b=DB.biens.find(x=>x.id===bid);
+ const entrant=DB.edls.filter(e=>e.bien===bid&&e.type==="entrant").slice(-1)[0];
+ const ref=b.edlRef;
+ edl={bien:bid,type,loc:b.loc,date:new Date().toISOString().slice(0,10),phase:"saisie",cert:false,lieu:"Toulon",heure:quartHeure(),nomB:(DB.proprio||""),nomL:(b.loc||""),
+  pieces:(ref?ref.sections.map(s=>({nom:s.nom,lignes:s.lignes})):PIECES.map(p=>({nom:p,lignes:null}))).map(function(p){
+   const cle=isClesNom(p.nom),cS=isComptNom(p.nom);const meta={etat:"",rev:"",prop:""};
+   const rl=[],rc=[],rk={};
+   (p.lignes||[]).forEach(function(li){const q=(li||"").split("|").map(function(x){return x.trim();});
+    if(cS){const k=cptKey(q[0]);if(k)rk[k]=q[1]||"";return;}
+    if(cle){rc.push({type:q[0]||li,nb:q[1]||"",com:q[2]||""});return;}
+    const q0=(q[0]||"").toLowerCase();
+    if((q0==="etat"||q0==="état"||q0==="état général")&&/^(en|be|eu|me)$/i.test(q[1]||"")){meta.etat=q[1].toUpperCase();return;}
+    if(/^rev[êe]tements?$/.test(q0)&&q[1]){meta.rev=q[1];return;}
+    if(q0==="propreté"&&q[1]){meta.prop=q[1];return;}
+    rl.push({nom:q[0]||li,etat:/^(en|be|eu|me)$/i.test(q[1]||"")?q[1].toUpperCase():"",nb:q[2]||"",com:q[3]||""});});
+   return {nom:p.nom,photos:[],obs:(type==="entrant"&&p.lignes)?p.lignes.join("\n"):"",refObs:p.lignes?{obs:p.lignes.join("\n")}:null,
+    elems:rl.map(function(x){return {nom:x.nom,etat:x.etat,manq:false,com:x.com,nb:x.nb};}),
+    etat:"",rev:"",propre:"",revu:false,
+    cles:rc,cpt:cS?rk:{},
+    refElems:rl,refCles:rc,refCpt:cS?rk:{},refEtat:meta.etat,refRev:meta.rev,refPropre:meta.prop};
+  }),sig:null,sig2:null};
+ if(entrant){edl.pieces.forEach(p=>{const q=(entrant.pieces||[]).find(x=>x.nom===p.nom);if(q){
+  p.refObs=q;p.refPhotos=q.photos||[];p.refElems=q.elems||[];p.refPropre=q.propre||"";
+  p.refEtat=pEtat(q);p.refRev=q.rev||"";
+  p.refCles=(q.cles&&q.cles.length)?q.cles:(isCles(p)?(q.elems||[]).map(el=>({type:el.nom,nb:el.nb||""})):[]);
+  p.refCpt=q.cpt||{};
+  if(type==="sortant"){p.etat=pEtat(q)||"";p.rev=q.rev||"";p.propre=q.propre||"";
+   p.cles=p.refCles.map(c=>({type:c.type,nb:c.nb,com:c.com||""})).concat((p.cles||[]).filter(c=>!p.refCles.some(x=>x.type===c.type)));
+   p.cpt=Object.assign({},q.cpt||{});
+   (p.elems||[]).forEach(function(el,j){const re=(q.elems||[])[j]||{};el.etat=re.etat||"";el.nb=re.nb||"";});}}});}
+ if(type==="sortant"&&!entrant){edl.pieces.forEach(p=>{
+   p.etat=p.refEtat||"";p.rev=p.refRev||"";p.propre=p.refPropre||"";
+   if(p.refCles&&p.refCles.length)p.cles=p.refCles.map(function(c){return {type:c.type,nb:c.nb,com:c.com||""};});
+   if(p.refCpt&&Object.keys(p.refCpt).length)p.cpt=Object.assign({},p.refCpt);
+   (p.elems||[]).forEach(function(el,j){const re=(p.refElems||[])[j]||{};el.etat=re.etat||"";el.nb=re.nb||"";el.com=re.com||"";});});}
+ view="edl";render();}
+function quartHeure(){const d=new Date();let hh=d.getHours(),mm=Math.round(d.getMinutes()/15)*15;if(mm===60){mm=0;hh=(hh+1)%24;}return String(hh).padStart(2,"0")+"h"+String(mm).padStart(2,"0");}
+function heureOptions(){const o=[];for(let hh=0;hh<24;hh++)for(let mm=0;mm<60;mm+=15)o.push(String(hh).padStart(2,"0")+"h"+String(mm).padStart(2,"0"));return o;}
+function addPhoto(pi,input){
+ const fl=[].slice.call(input.files||[]).slice(0,6);if(!fl.length)return;
+ let done=0;
+ fl.forEach(function(f){const r=new FileReader();
+  r.onload=e=>{const img=new Image();img.onload=()=>{const c=document.createElement("canvas"),max=640,s=Math.min(max/img.width,max/img.height,1);
+   c.width=img.width*s;c.height=img.height*s;
+   c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+   edl.pieces[pi].photos.push(c.toDataURL("image/jpeg",.6));
+   done++;if(done===fl.length)render();};img.src=e.target.result;};
+  r.readAsDataURL(f);});
+}
+function edlStructHtml(p,i){
+ const S=["EN","BE","EU","ME"],P=["Bonne","Moyenne","Mauvaise"];
+ const opt=(cur,lab)=>"<option value=''>"+lab+"</option>"+S.map(s=>"<option"+(s===cur?" selected":"")+">"+s+"</option>").join("");
+ const op=(cur,lab)=>"<option value=''>"+lab+"</option>"+P.map(s=>"<option"+(s===cur?" selected":"")+">"+s+"</option>").join("");
+ const sor=edl.type==="sortant";let h="";
+ if(isCles(p)){
+  (p.cles||[]).forEach(function(c,j){const re=(sor&&(p.refCles||[])[j])||((sor&&(p.refCles||[]).find(x=>x.type===c.type))||{});
+   const types=CLES_TYPES.concat((p.cles||[]).map(x=>x.type)).filter((v,k,a)=>a.indexOf(v)===k);
+   h+="<div style='border-top:1px dashed var(--bord);padding:4px 0'><select onchange=\"edl.pieces["+i+"].cles["+j+"].type=this.value\">"+types.map(t=>"<option"+(t===c.type?" selected":"")+">"+esc(t)+"</option>").join("")+"</select>"
+   +" <input placeholder='Nombre' style='width:64px;display:inline-block' value='"+esc(c.nb||"")+"' onchange=\"edl.pieces["+i+"].cles["+j+"].nb=this.value\">"
+   +" <input placeholder='Commentaire…' style='width:180px;display:inline-block' value='"+esc(c.com||"")+"' onchange=\"edl.pieces["+i+"].cles["+j+"].com=this.value\">"
+   +(sor&&re?" <small style='color:var(--gris)'>(entrant : "+esc(re.nb||"—")+")</small>":"")
+   +" <button class='btn r' style='padding:2px 8px' onclick=\"edl.pieces["+i+"].cles.splice("+j+",1);render()\">🗑</button></div>";});
+  h+="<button class='btn' style='padding:2px 8px;margin:2px 0' onclick='edlCleAdd("+i+")'>＋ Ajouter une clé</button>";
+  return h;}
+ if(isCompt(p)){
+  const c=p.cpt||{},r=p.refCpt||{};p.cpt=c;
+  const inp=(k,lab,ph)=>"<div class='kv'><span>"+lab+(sor&&r[k]?" <small style='color:var(--gris)'>(entrant : "+esc(r[k])+")</small>":"")+"</span><span><input placeholder='"+ph+"' value='"+esc(c[k]||"")+"' onchange=\"edl.pieces["+i+"].cpt."+k+"=this.value\"></span></div>";
+  h+="<div style='border-top:1px dashed var(--bord);padding:4px 0'><b>💧 Eau</b></div>";
+  h+=inp("eauSerie","N° de série compteur eau","ex : 12CA131298");
+  h+=inp("eauLoc","Localisation compteur","placard cuisine, palier…");
+  h+=inp("eauFonct","Fonctionnement compteur eau","ex : Bon");
+  if(sor){h+="<div class='kv'><span>Relevé à l'entrée</span><span style='font-weight:400'>"+esc(c.eauRel||"—")+" m³</span></div>";h+=inp("eauRelS","Relevé sortie","m³ à la sortie");}
+  else h+=inp("eauRel","Relevé","m³");
+  h+="<div class='kv'><span>État compteur"+(sor&&r.eauEtat?" <small style='color:var(--gris)'>(entrant : "+esc(r.eauEtat)+")</small>":"")+"</span><span><select onchange=\"edl.pieces["+i+"].cpt."+(sor?"eauEtatS":"eauEtat")+"=this.value\">"+opt(c[sor?"eauEtatS":"eauEtat"],"— état")+"</select></span></div>";
+  h+="<div style='border-top:1px dashed var(--bord);padding:4px 0'><b>⚡ Électricité</b></div>";
+  h+=inp("edfRef","Réf compteur Linky (n° / PRM)","n° du compteur");
+  h+=inp("edfHP","Index heures pleines","kWh");
+  h+=inp("edfHC","Index heures creuses","kWh");
+  h+=inp("edfEtat","État compteur élec.","—");
+  h+=inp("edfFonct","Fonctionnement compteur élec.","ex : Bon");
+  h+="<div style='border-top:1px dashed var(--bord);padding:4px 0'><b>🔥 Eau chaude / ballon</b></div>";
+  h+=inp("ballonType","Type production eau chaude","ex : Chauffe-eau 150 litres");
+  h+=inp("ballonLoc","Emplacement ballon","grenier, placard…");
+  h+=inp("ballonFonct","Fonctionnement / observations","ex : Bon, eau chaude ~8 h");
+  h+="<div class='kv'><span>État ballon"+(sor&&r.ballonEtat?" <small style='color:var(--gris)'>(entrant : "+esc(r.ballonEtat)+")</small>":"")+"</span><span><select onchange=\"edl.pieces["+i+"].cpt."+(sor?"ballonEtatS":"ballonEtat")+"=this.value\">"+opt(c[sor?"ballonEtatS":"ballonEtat"],"— état")+"</select></span></div>";
+  return h;}
+ if(!isDivers(p)){
+  h+="<div class='kv'><span>État général"+(sor&&p.refEtat?" <small style='color:var(--gris)'>(entrant : "+esc(p.refEtat)+")</small>":"")+"</span><span><select onchange=\"edl.pieces["+i+"].etat=this.value\">"+opt(p.etat,"— état")+"</select></span></div>";
+  h+="<div class='kv'><span>Revêtements (détail)"+(sor&&p.refRev?" <small style='color:var(--gris)'>(entrant : "+esc(p.refRev)+")</small>":"")+"</span><span><input placeholder='ex : parquet chêne, carrelage gris, peinture blanche…' value='"+esc(p.rev||"")+"' onchange=\"edl.pieces["+i+"].rev=this.value\"></span></div>";}
+ h+="<div class='kv'><span>Propreté"+(sor&&p.refPropre?" <small style='color:var(--gris)'>(entrant : "+esc(p.refPropre)+")</small>":"")+"</span><span><select onchange=\"edl.pieces["+i+"].propre=this.value\">"+op(p.propre,"— propreté")+"</select></span></div>";
+ (p.elems||[]).forEach(function(el,j){const re=(sor&&p.refElems&&p.refElems[j])||{};
+  h+="<div style='border-top:1px dashed var(--bord);padding:4px 0'><b>"+esc(el.nom)+"</b>"
+  +(sor?" <small style='color:var(--gris)'>(entrant : "+esc(re.etat||"—")+")</small>":"")
+  +" <select onchange=\"edl.pieces["+i+"].elems["+j+"].etat=this.value\">"+opt(el.etat,"— état")+"</select>"
+  +" <input placeholder='Nombre' style='width:64px;display:inline-block' value='"+esc(el.nb||"")+"' onchange=\"edl.pieces["+i+"].elems["+j+"].nb=this.value\">"
+  +" <button class='btn' style='padding:2px 8px"+(el.manq?";background:#dc2626;color:#fff":"")+"' onclick=\"edl.pieces["+i+"].elems["+j+"].manq=!edl.pieces["+i+"].elems["+j+"].manq;render()\">"+(el.manq?"❌ Manquant":"✓ Présent")+"</button>"
+  +"<input placeholder='Commentaire…' value='"+String(el.com||"").replace(/'/g,"&#39;")+"' onchange=\"edl.pieces["+i+"].elems["+j+"].com=this.value\"></div>";});
+ h+="<button class='btn' style='padding:2px 8px;margin:2px 0' onclick='edlElemAdd("+i+")'>＋ Élément</button>";
+ if(sor)h+=" <button class='btn o' style='padding:2px 8px;margin:2px 0' onclick='edlPieceIdem("+i+")'>⚡ Idem entrant — pièce vérifiée</button>";
+ return h;}
+function edlCleAdd(pi){const t=prompt("Type de clé (ex : Entrée immeuble, Boîte aux lettres…) :","");if(!t)return;
+ if(!edl.pieces[pi].cles)edl.pieces[pi].cles=[];
+ edl.pieces[pi].cles.push({type:t.trim(),nb:""});render();}
+function edlElemAdd(pi){const n=prompt("Nom de l'élément (ex : Placard, Fenêtre, Interphone…) :","");if(!n)return;
+ edl.pieces[pi].elems.push({nom:n.trim(),etat:"",manq:false,com:"",nb:""});render();}
+function edlPieceIdem(i){const p=edl.pieces[i];
+ p.etat=p.refEtat||p.etat||"";p.rev=p.refRev||p.rev||"";p.propre=p.refPropre||"";
+ (p.elems||[]).forEach(function(el,j){const re=(p.refElems||[])[j]||{};el.etat=re.etat||"";el.nb=re.nb||"";el.manq=false;});
+ if(isCles(p)){p.cles=(p.refCles||[]).map(c=>({type:c.type,nb:c.nb,com:c.com||""})).concat((p.cles||[]).filter(c=>!(p.refCles||[]).some(x=>x.type===c.type)));}
+ if(isCompt(p)){const r=p.refCpt||{};p.cpt=p.cpt||{};["eauEtatS","ballonEtatS"].forEach(function(k){if(r[k.slice(0,-1)]&&!p.cpt[k])p.cpt[k]=r[k.slice(0,-1)];});}
+ p.revu=true;render();toast("Pièce « "+p.nom+" » : identique à l'entrée ✓");}
+function edlToutIdem(){edl.pieces.forEach(function(p){if(edl.type==="sortant"){edlPieceIdemData(p);}});render();toast("Toutes les pièces vérifiées identiques ✓");}
+function edlPieceIdemData(p){
+ p.etat=p.refEtat||p.etat||"";p.rev=p.refRev||p.rev||"";p.propre=p.refPropre||"";
+ (p.elems||[]).forEach(function(el,j){const re=(p.refElems||[])[j]||{};el.etat=re.etat||"";el.nb=re.nb||"";el.manq=false;});
+ if(isCles(p)){p.cles=(p.refCles||[]).map(c=>({type:c.type,nb:c.nb,com:c.com||""})).concat((p.cles||[]).filter(c=>!(p.refCles||[]).some(x=>x.type===c.type)));}
+ if(isCompt(p)){const r=p.refCpt||{};p.cpt=p.cpt||{};["eauEtatS","ballonEtatS"].forEach(function(k){if(r[k.slice(0,-1)]&&!p.cpt[k])p.cpt[k]=r[k.slice(0,-1)];});}
+ p.revu=true;}
+function edlDiff(p){const ch=[];if(edl.type!=="sortant")return ch;
+ if(isCles(p)){(p.refCles||[]).forEach(function(rc){const c=(p.cles||[]).find(x=>x.type===rc.type);const nb=c?c.nb:"";
+   if(String(rc.nb||"")!==String(nb||""))ch.push(rc.type+" : "+(rc.nb||"—")+" clé(s) → "+(nb||"—"));
+  if(c&&c.com)ch.push(c.type+" : "+c.com);});
+  (p.cles||[]).forEach(function(c){if(!(p.refCles||[]).some(x=>x.type===c.type))ch.push(c.type+" : ajoutée ("+(c.nb||"—")+" clé(s))");});}
+ else if(isCompt(p)){const r=p.refCpt||{},c=p.cpt||{};
+  if(c.eauRelS&&String(r.eauRel||"")!==String(c.eauRelS))ch.push("relevé eau : "+(r.eauRel||"—")+" → "+c.eauRelS+" m³");
+  if(c.eauEtatS&&(r.eauEtat||"")!==c.eauEtatS)ch.push("compteur eau : "+(r.eauEtat||"—")+" → "+c.eauEtatS);
+  if(c.edfHPS)ch.push("index heures pleines : "+(r.edfHP||"—")+" → "+c.edfHPS);
+  if(c.edfHCS)ch.push("index heures creuses : "+(r.edfHC||"—")+" → "+c.edfHCS);
+  if(c.ballonEtatS&&(r.ballonEtat||"")!==c.ballonEtatS)ch.push("ballon : "+(r.ballonEtat||"—")+" → "+c.ballonEtatS);}
+ else{if((p.refEtat||"")!==(p.etat||""))ch.push("état général : "+(p.refEtat||"—")+" → "+(p.etat||"—"));
+  if((p.refRev||"")!==(p.rev||""))ch.push("revêtements : "+(p.refRev||"—")+" → "+(p.rev||"—"));
+  if(p.propre&&(p.refPropre||"")!==p.propre)ch.push("propreté : "+(p.refPropre||"—")+" → "+p.propre);
+  (p.elems||[]).forEach(function(el,j){const re=(p.refElems||[])[j]||{};
+   if((re.etat||"")!==(el.etat||""))ch.push(el.nom+" : "+(re.etat||"—")+" → "+(el.etat||"—"));
+   if(el.manq)ch.push(el.nom+" : MANQUANT au départ");
+   if(el.com)ch.push(el.nom+" : "+el.com);});}
+ return ch;}
+function edlMissEnt(p){if(edl.type!=="entrant")return[];const m=[];
+ if(isCles(p)){(p.cles||[]).forEach(c=>{if(!c.nb)m.push(c.type+" : nombre non renseigné");});return m;}
+ if(isCompt(p)){const c=p.cpt||{};if(!c.eauLoc&&!c.eauRel&&!c.edfRef)m.push("compteurs non renseignés");return m;}
+ (p.elems||[]).forEach(e=>{if(!e.etat)m.push(e.nom+" : état non renseigné");});
+ if(!isDivers(p)&&!p.etat)m.push("état général non renseigné");
+ if(!p.propre)m.push("propreté non renseignée");
+ return m;}
+function edlTableHtml(p,type){const sor=(type==="sortant");
+ const dif=(a,b)=>String(a||"")!==String(b||"");
+ const cell=(v,d)=>"<td style='padding:4px 8px;font-size:14px"+(d?";color:#dc2626;font-weight:bold":"")+"'>"+(v||"—")+"</td>";
+ let rows=[];
+ if(isCles(p)){const all=(sor?(p.refCles||[]):[]).concat(p.cles||[]).map(c=>c.type).filter((v,k,a)=>a.indexOf(v)===k);
+  rows=all.map(function(t){const rc=(p.refCles||[]).find(x=>x.type===t),c=(p.cles||[]).find(x=>x.type===t);
+   const nb=c?(c.nb||""):"";const rnb=rc?(rc.nb||""):"";
+   return "<tr><td style='padding:4px 8px;font-size:14px'><b>"+esc(t)+"</b></td>"+(sor?cell(rnb+" clé(s)",dif(rnb,nb)):"")+cell(nb+" clé(s)"+(c&&c.com?" · "+esc(c.com):""),sor&&dif(rnb,nb))+"</tr>";});}
+ else if(isCompt(p)){const r=sor?(p.refCpt||{}):{},c=p.cpt||{};
+  const R=(lab,a,b)=>"<tr><td style='padding:4px 8px;font-size:14px'><b>"+lab+"</b></td>"+(sor?cell(a,dif(a,b)):"")+cell(b,sor&&dif(a,b))+"</tr>";
+  rows.push(R("💧 N° de série compteur eau",r.eauSerie,c.eauSerie));
+  rows.push(R("💧 Localisation compteur eau",r.eauLoc,c.eauLoc));
+  rows.push(R("💧 Fonctionnement compteur eau",r.eauFonct,c.eauFonct));
+  rows.push(R("💧 Relevé eau (m³)",r.eauRel,sor?(c.eauRelS||c.eauRel):(c.eauRel||c.eauRelS)));
+  rows.push(R("💧 État compteur eau",r.eauEtat,sor?(c.eauEtatS||c.eauEtat):(c.eauEtat||c.eauEtatS)));
+  rows.push(R("⚡ Réf compteur Linky / PRM",r.edfRef,c.edfRef));
+  rows.push(R("⚡ État compteur élec.",r.edfEtat,c.edfEtat));
+  rows.push(R("⚡ Fonctionnement compteur élec.",r.edfFonct,c.edfFonct));
+  rows.push(R("⚡ Index heures pleines (kWh)",r.edfHP,sor?(c.edfHPS||c.edfHP):(c.edfHP||c.edfHPS)));
+  rows.push(R("⚡ Index heures creuses (kWh)",r.edfHC,sor?(c.edfHCS||c.edfHC):(c.edfHC||c.edfHCS)));
+  rows.push(R("🔥 Type production eau chaude",r.ballonType,c.ballonType));
+  rows.push(R("🔥 Emplacement ballon",r.ballonLoc,c.ballonLoc));
+  rows.push(R("🔥 Fonctionnement / observations",r.ballonFonct,c.ballonFonct));
+  rows.push(R("🔥 État ballon",r.ballonEtat,sor?(c.ballonEtatS||c.ballonEtat):(c.ballonEtat||c.ballonEtatS)));}
+ else{if(!isDivers(p)){rows.push("<tr><td style='padding:4px 8px;font-size:14px'><b>État général</b></td>"+(sor?cell(p.refEtat,dif(p.refEtat,p.etat)):"")+cell(p.etat,sor&&dif(p.refEtat,p.etat))+"</tr>");
+   rows.push("<tr><td style='padding:4px 8px;font-size:14px'><b>Revêtements</b></td>"+(sor?cell(p.refRev,dif(p.refRev,p.rev)):"")+cell(p.rev,sor&&dif(p.refRev,p.rev))+"</tr>");}
+  rows.push("<tr><td style='padding:4px 8px;font-size:14px'><b>Propreté</b></td>"+(sor?cell(p.refPropre,dif(p.refPropre,p.propre)):"")+cell(p.propre,sor&&dif(p.refPropre,p.propre))+"</tr>");
+  (p.elems||[]).forEach(function(el,j){const re=sor?((p.refElems||[])[j]||{}):{};
+   const d=sor&&dif(re.etat,el.etat);
+   rows.push("<tr><td style='padding:4px 8px;font-size:14px'><b>"+esc(el.nom)+"</b>"+(el.nb?" ("+esc(el.nb)+")":"")+"</td>"+(sor?cell(re.etat+(re.nb?" ("+re.nb+")":""),d):"")+cell((el.etat||"—")+(el.manq?" — MANQUANT":"")+(el.com?" · "+esc(el.com):""),d||el.manq)+"</tr>");});}
+ return "<table style='width:100%;border-collapse:collapse;margin-top:6px'><tr style='background:#f1f5f9'><th style='text-align:left;padding:4px 8px'>Info</th>"+(sor?"<th style='text-align:left;padding:4px 8px'>À l'entrée</th>":"")+"<th style='text-align:left;padding:4px 8px'>"+(sor?"Au départ":"Renseigné")+"</th></tr>"+rows.join("")+"</table>";}
+function edlRelectureHtml(){
+ let h="<div class='card' style='background:#fff7ed;border:2px solid #f59e0b'><b>🔎 Relecture avec le locataire</b><div style='font-size:12px'>Parcours chaque pièce ensemble avant de signer. <b>Orange</b> = à relire / non renseigné, <b>rouge</b> = écart avec l'EDL entrant. Photos de l'entrée et du départ côte à côte.</div>"
+ +(edl.type==="sortant"?"<button class='btn o' onclick='edlToutIdem()'>⚡ Tout identique à l'entrée</button>":"")+"</div>";
+ edl.pieces.forEach(function(p,i){
+  const miss=edlMissEnt(p);
+  const todo=(edl.type==="sortant")?(!p.revu):(miss.length>0);
+  const ch=edlDiff(p);
+  h+="<div class='card' style='"+(todo?"border:2px solid #f59e0b;background:#fffbeb":"")+"'><b style='font-size:16px'>"+esc(p.nom)+"</b> "+(todo?"<span class='pill w'>⚠ à relire</span>":"<span class='pill ok'>✓ vérifié</span>");
+  if(ch.length)h+="<div style='margin-top:4px'>"+ch.map(function(c){return "<div style='font-size:13px;color:#b91c1c;font-weight:bold'>● "+esc(c)+"</div>";}).join("")+"</div>";
+  h+=edlTableHtml(p,edl.type);
+  if(miss.length)h+="<div style='margin-top:4px'>"+miss.map(function(c){return "<div style='font-size:12px;color:#c2410c'>● "+esc(c)+"</div>";}).join("")+"</div>";
+  const ph=(p.photos||[]),rph=(p.refPhotos||[]);
+  if(edl.type==="sortant"&&rph.length)h+="<div style='margin-top:6px'><small style='color:var(--gris)'>📷 À l'entrée</small><div style='display:grid;grid-template-columns:repeat(3,1fr);gap:6px'>"+rph.map(x=>"<img class='ph' src='"+x+"'>").join("")+"</div></div>";
+  if(ph.length)h+="<div style='margin-top:6px'><small style='color:var(--gris)'>📷 Au départ</small><div style='display:grid;grid-template-columns:repeat(3,1fr);gap:6px'>"+ph.map(x=>"<img class='ph' src='"+x+"'>").join("")+"</div></div>";
+  h+="<div style='margin-top:6px'>"+(edl.type==="sortant"?"<button class='btn' style='padding:2px 8px' onclick='edlPieceIdem("+i+")'>✓ Identique à l'entrée</button>":"")
+  +" <button class='btn gr' style='padding:2px 8px' onclick=\"edl.pieces["+i+"].revu=true;render()\">✓ Vérifié</button></div></div>";});
+ return h;}
+function edlHtml(){
+ const b=DB.biens.find(x=>x.id===edl.bien);
+ const phB=(n,l)=>"<button class='btn' style='padding:4px 10px"+(edl.phase===n?";background:#1e293b":"")+"' onclick=\"edl.phase='"+n+"';render()\">"+l+"</button>";
+ let h=`<button class="ret" onclick="go('bien')">← ${b.nom}</button>
+ <div class="card"><b>État des lieux ${edl.type==="entrant"?"ENTRANT":"SORTANT"}</b> — ${b.nom}
+  <div style="font-size:12px;color:var(--gris)">Locataire : ${edl.loc||"—"} · ${fmtD(edl.date)} · opérateur : ${user.nom}</div>
+  ${edl.type==="sortant"?`<div style="font-size:11px;color:var(--orange);margin-top:4px">Pré-rempli à l'identique de l'EDL entrant : ne change que les écarts, puis relis avec le locataire.</div>`:""}
+  <div style="margin-top:6px">${phB("saisie","1️⃣ Pièces")} ${phB("relecture","2️⃣ Relecture")} ${phB("sig","3️⃣ Signatures")}</div></div>`;
+ if(edl.phase==="saisie"){
+  h+=edl.pieces.map((p,i)=>`<div class="card"><b style="font-size:16px">${p.nom}${isCles(p)?" <small style='color:var(--gris)'>(types de clés · nombre)</small>":isCompt(p)?" <small style='color:var(--gris)'>(eau · électricité · eau chaude)</small>":""}</b>
+   ${edlStructHtml(p,i)}
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0">
+  ${p.photos.map(ph2=>`<img class="ph" src="${ph2}">`).join("")||"<div style='font-size:11px;color:#94a3b8;grid-column:span 3'>Aucune photo</div>"}</div>
+  <label class="btn gr" style="cursor:pointer">📷 + Photo<input type="file" accept="image/*" capture="environment" multiple style="display:none" onchange="addPhoto(${i},this)"></label>
+  <input placeholder="Observations / remarques de la pièce…" value="${p.obs.replace(/"/g,"&quot;")}" onchange="edl.pieces[${i}].obs=this.value"></div>`).join("");
+  h+=`<button class="btn g grand" onclick="edl.phase='relecture';render()">🔎 Passer à la relecture →</button>`;}
+ else if(edl.phase==="relecture"){
+  h+=edlRelectureHtml()+`<button class="btn g grand" onclick="edl.phase='sig';render()">✍️ Passer aux signatures →</button>
+  <button class="btn grand" onclick="edl.phase='saisie';render()">← Retour aux pièces</button>`;}
+ else{
+  h+=`<div class="card"><b>✍️ Mentions et signatures</b>
+  <label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:400;font-size:13px"><input type="checkbox" style="width:20px;height:20px" ${edl.cert?"checked":""} onchange="edl.cert=this.checked"> Certifié exact à <input style="width:110px" value="${esc(edl.lieu||"Toulon")}" onchange="edl.lieu=this.value">, le ${fmtD(edl.date)} à <select style="width:90px" onchange="edl.heure=this.value">${heureOptions().map(o=>"<option"+(o===edl.heure?" selected":"")+">"+o+"</option>").join("")}</select></label>
+  <label>Bailleur — nom et prénom (modifiable)</label><input value="${esc(edl.nomB||"")}" onchange="edl.nomB=this.value">
+  <canvas id="sc2" width="300" height="120" style="width:100%;border:2px dashed #94a3b8;border-radius:10px;background:#fff;touch-action:none"></canvas>
+  <label>Locataire — nom et prénom (modifiable)</label><input value="${esc(edl.nomL||"")}" onchange="edl.nomL=this.value">
+  <canvas id="sc" width="300" height="120" style="width:100%;border:2px dashed #94a3b8;border-radius:10px;background:#fff;touch-action:none"></canvas>
+  <button class="btn gr" onclick="edlSigClear()">↺ Effacer</button>
+  <button class="btn" onclick="edlSigCapture()">✅ Capturer les deux signatures</button>
+  ${edl.sig&&edl.sig2?`<div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap"><img src="${edl.sig2}" style="height:60px;border:1px solid var(--bord);border-radius:8px;background:#fff"><img src="${edl.sig}" style="height:60px;border:1px solid var(--bord);border-radius:8px;background:#fff"><span class="pill ok">Signées ${edl.sigT||""}</span></div>`:"<div style='margin-top:6px'><span class='pill w'>Signatures à capturer (bailleur + locataire)</span></div>"}</div>
+  <button class="btn g grand" onclick="valideEDL()">✅ Terminer et générer le document</button>
+  <button class="btn grand" onclick="edl.phase='relecture';render()">← Retour à la relecture</button>`;}
+ return h;}
+
+function edlRefHtml(){
+ const b=DB.biens.find(x=>x.id===bienId),r=b.edlRef;
+ let h=`<button class="ret" onclick="go('bien')">← ${b.nom}</button>
+ <div class="card"><b>📖 EDL entrant de référence</b> — ${b.nom}`;
+ if(!r)return h+`<div style="font-size:12px;color:var(--gris)">Aucun déroulé enregistré pour ce bien.</div><button class="btn g" onclick="view='edlrefedit';render()">✎ Coller le déroulé de l’EDL entrant</button></div>`;
+ h+=`${r.date?`<div class="kv"><span>Date</span><span style="font-weight:400">${fmtD(r.date)}</span></div>`:""}
+ <div style="font-size:11px;color:var(--gris)">Ce déroulé est utilisé automatiquement pour les EDL de ce bien. ${r.sections.length} sections dans l'ordre de la visite.</div>
+ <button class="btn gr" onclick="view='edlrefedit';render()">✎ Coller / modifier le déroulé</button>
+ <button class="btn r" onclick="if(confirm('Effacer la référence ?')){DB.biens.find(x=>x.id===bienId).edlRef=null;save();render()}">🗑 Effacer</button></div>`;
+ r.sections.forEach(s=>{h+=`<div class="card"><b>${s.nom}</b><div class="doc" style="white-space:pre-wrap;font-size:12px">${s.lignes.join("\n")}</div></div>`});
+ return h;}
+function edlRefEditHtml(){
+ const b=DB.biens.find(x=>x.id===bienId),r=b.edlRef;
+ const txt=r?r.sections.map(s=>s.nom+"\n"+s.lignes.join("\n")).join("\n\n"):"";
+ return `<button class="ret" onclick="go('bien')">← ${b.nom}</button>
+ <div class="card"><b>✎ EDL entrant de référence</b>
+ <div style="font-size:12px;color:var(--gris)">Une ligne par élément, dans l'ordre de la visite. Une ligne vide sépare deux pièces ; la première ligne de chaque bloc est le nom de la pièce.<br>Format enrichi : <b>Nom | état | nombre | commentaire</b> (état EN/BE/EU/ME, champs facultatifs). Lignes spéciales : <b>État | BE</b>, <b>Revêtements | …</b>, <b>Propreté | Bonne</b>. Section <b>Clés</b> : <b>Type de clé | nombre</b>. Section <b>Compteurs</b> : <b>Champ | valeur</b> (N° série eau, Localisation compteur, Relevé eau, Fonctionnement eau, Réf Linky, Heures pleines, Heures creuses, État élec, Fonctionnement élec, Type ballon, Emplacement ballon, État ballon, Fonctionnement ballon).</div>
+ <label>Date de l'EDL entrant</label>
+ <input type="date" id="refDate" value="${r&&r.date||''}">
+ <textarea id="refTxt" rows="14">${txt.replace(/</g,"&lt;")}</textarea>
+ <button class="btn g grand" onclick="saveRefTxt()">💾 Enregistrer le déroulé</button></div>`;}
+function saveRefTxt(){
+ const t=document.getElementById("refTxt").value;
+ const secs=t.split(/\n\s*\n/).map(x=>x.split("\n").map(l=>l.trim()).filter(Boolean)).filter(a=>a.length);
+ if(!secs.length){toast("Déroulé vide");return;}
+ const b=DB.biens.find(x=>x.id===bienId);
+ b.edlRef={date:(document.getElementById("refDate")||{value:""}).value||"",sections:secs.map(a=>({nom:a[0],lignes:a.slice(1)}))};
+ save();view="edlref";render();}
+function initSig(){["sc","sc2"].forEach(function(cid){bindSig(document.getElementById(cid));});}
+function bindSig(c){if(!c)return;const x=c.getContext("2d");x.clearRect(0,0,c.width,c.height);
+ const keep=(window.__sigKeep||{})[c.id];
+ if(keep){const img=new Image();img.onload=function(){x.drawImage(img,0,0);};img.src=keep;}
+ x.lineWidth=2;x.lineCap="round";x.strokeStyle="#1e293b";let on=false;c.__dirty=false;
+ const pos=e=>{const r=c.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+ c.onpointerdown=e=>{on=true;c.__dirty=true;const[x0,y0]=pos(e);x.beginPath();x.moveTo(x0,y0)};
+ c.onpointermove=e=>{if(!on)return;const[x0,y0]=pos(e);x.lineTo(x0,y0);x.stroke()};
+ c.onpointerup=c.onpointerleave=()=>on=false;}
+function edlSigCapture(){const c=document.getElementById("sc"),c2=document.getElementById("sc2");if(!c||!c2){toast("Canvas de signature introuvable");return;}
+ edl.sig=c.toDataURL("image/png");edl.sig2=c2.toDataURL("image/png");edl.sigT=new Date().toLocaleString("fr-FR");
+ window.__sigKeep=null;render();toast("Signatures capturées ✓ (bailleur + locataire)");}
+function edlSigClear(){window.__sigKeep=null;edl.sig=null;edl.sig2=null;initSig();render();}
+function valideEDL(){
+ if(!edl.cert){toast("⚠️ Coche d'abord « Certifié exact… »");return;}
+ if(!edl.sig||!edl.sig2){toast("⚠️ Capturer les deux signatures (bailleur + locataire)");return;}
+ edl.horodatage=new Date().toISOString();edl.pieces=edl.pieces.filter(p=>p.photos.length||p.obs||(p.elems||[]).some(e=>e.etat||e.manq||e.com||e.nb)||(p.cles||[]).some(c=>c.type&&c.nb)||(p.cpt&&Object.keys(p.cpt).some(k=>p.cpt[k]))||p.etat||p.rev||p.propre);
+ DB.edls.push(edl);save();if(localStorage.getItem("dbx_token"))edlDbxUpload(edl);
+ view="edldoc";render();}
+function edlDocHtml(){
+ const e=edl,b=DB.biens.find(x=>x.id===e.bien);
+ const d=edlCorps(e);
+ return `<button class="ret" onclick="go('bien')">← ${b.nom}</button>
+ <div class="card"><b>Document EDL ${e.type==="entrant"?"entrant":"sortant"} — ${b.nom}</b>
+ <div style="font-size:11px;color:var(--gris);margin:4px 0">Document complet : comparatif entrée/départ, compteurs, clés, photos et signatures. Le bouton 🖨️ imprime exactement ce document.</div>
+ <div class="doc" style="white-space:normal;overflow-x:auto">${d.corps}</div>
+ <button class="btn grand" onclick="docWordEDL()">📄 Word (document complet)</button>
+ <button class="btn grand" onclick="edlDbxUpload(edl)">☁️ Enregistrer dans Dropbox</button>
+ <button class="btn grand" onclick="docPrint(${JSON.stringify('Etat des lieux '+e.type+' - '+b.nom)})">🖨️ Imprimer / Enregistrer en PDF (document complet)</button></div>`;}
+function edlListeHtml(){
+ const l=DB.edls.filter(e=>e.bien===bienId);
+ return `<button class="ret" onclick="go('bien')">← ${DB.biens.find(x=>x.id===bienId).nom}</button>
+ <div class="card"><b>EDL enregistrés</b>
+ ${l.map(e=>`<div class="kv"><span>${e.type==="entrant"?"🟢":"🔵"} EDL ${e.type} · ${fmtD(e.date)}</span>
+ <span><button class="btn" style="padding:4px 8px" onclick="voirEDL(${DB.edls.indexOf(e)})">Voir</button></span></div>`).join("")||"<div class='kv'><span>Aucun</span><span></span></div>"}</div>`;}
+let edlVoir=0;
+function voirEDL(i){edlVoir=i;view="edlvoir";edlFull=DB.edls[i];render();}
+function edlVoirHtml(){const e=edlFull||DB.edls[edlVoir];if(!e)return "<div class='card'>EDL introuvable</div>";
+ const b=DB.biens.find(x=>x.id===e.bien)||{nom:"—"};
+ return `<button class="ret" onclick="view='edlliste';render()">← Liste</button>
+ <div class="card"><b>EDL ${e.type} — ${b.nom} (${fmtD(e.date)})</b>
+ <div class="doc" style="white-space:normal;overflow-x:auto">${edlCorps(e).corps}</div>
+ <button class="btn grand" onclick="docWordEDLVoir()">📄 Word (document complet)</button></div>`;}
+function docWordEDLVoir(){const e=edlFull||DB.edls[edlVoir];if(!e)return;const d=edlCorps(e);docWord(d.nom,d.corps);}
+
+let anneeImpots=new Date().getFullYear();
+let impDecl="perso";
+let echOpen=false;
+let DIAGOPEN={},ECHOPEN={};
+let echHor=15;
+function vueAdmin(){view="admin";render();}
+
+function assCredit(d){return /cr[e\u00e9]dit|emprunteur|\bADI\b|assurance de pr[e\u00ea]t|assurance pr[e\u00ea]t|Garantie Sp[e\u00e9]ciale Pr[e\u00ea]t/i.test(String(d.fournisseur||"")+" "+String(d.desc||""));}
+function impFixCredit(){
+ const AN=d=>d.annee||+(d.date||"0").slice(0,4);
+ const R250="250 \u00b7 Int\u00e9r\u00eats et frais d\u2019emprunt";
+ const ls=DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique&&rubOf(d.rubrique)==="223 \u00b7 Assurance (PNO, GLI, impay\u00e9s)"&&assCredit(d));
+ if(!ls.length){toast("Aucune assurance cr\u00e9dit \u00e0 corriger pour "+anneeImpots);return;}
+ const t=ls.reduce((s,d)=>s+d.montant,0);
+ if(!confirm("D\u00e9placer "+ls.length+" ligne(s) d\u2019assurance cr\u00e9dit ("+eur(t)+") de la rubrique 223 vers la rubrique 250 (Int\u00e9r\u00eats et frais d\u2019emprunt) pour "+anneeImpots+" ?\nElles restent d\u00e9ductibles, mais la 2044 exige les assurances emprunteur en ligne 250."))return;
+ ls.forEach(d=>d.rubrique=R250);
+ save();render();toast("\u2705 "+ls.length+" ligne(s) d\u2019assurance cr\u00e9dit d\u00e9plac\u00e9e(s) vers la 250");
+}
+function impCtrl(bImp){
+ if(!bImp.length)return "";
+ const AN=d=>d.annee||+(d.date||"0").slice(0,4);
+ const rKey=r=>String(rubOf(r)||"").split(" ·")[0];
+ const K223="223",K227="227",K229="229/230",K250="250";
+ const Y=anneeImpots,now=new Date(),curY=now.getFullYear();
+ const tfSev=(Y<curY||now.getMonth()>=10)?"r":"o";
+ const prec=[Y-1,Y-2,Y-3];
+ const items=[];
+ const push=(sev,txt,biens)=>{if(!biens||biens.length)items.push({sev,txt,biens:biens||[]});};
+ const dOf=(b,k,y)=>DB.depenses.filter(d=>d.bien===b.id&&AN(d)===y&&d.rubrique&&rKey(d.rubrique)===k);
+ const bAct=bImp.filter(b=>b.statut!=="Usage perso");
+ const loues=bAct.filter(b=>b.statut==="Loué"),autres=bAct.filter(b=>b.statut!=="Loué");
+ const communs=bAct.filter(b=>b.statut==="Copro");
+ const tfCouvert=b=>communs.some(c=>String(c.adresse||"")!==""&&String(c.adresse||"")===String(b.adresse||"")&&dOf(c,K227,Y).length>0);
+ const loyersY=b=>DB.recettes.some(x=>x.bien===b.id&&AN(x)===Y&&(x.rub||"Loyer")==="Loyer");
+ const loyersP=b=>prec.some(y=>DB.recettes.some(x=>x.bien===b.id&&AN(x)===y&&(x.rub||"Loyer")==="Loyer"));
+ const locEnPlace=b=>(DB.locataires||[]).some(l=>l.bienId===b.id&&String(l.statut||"").includes("en place"));
+ // 1. Rubriques attendues TOUS les ans
+ push("r","Aucune assurance PNO / GLI (rubrique 223) saisie pour "+Y,loues.filter(b=>!dOf(b,K223,Y).length));
+ push("o","Pas d’assurance PNO (223) pour "+Y+" — bien non loué, PNO souvent obligatoire en copropriété (à confirmer)",autres.filter(b=>b.statut!=="Copro"&&!dOf(b,K223,Y).length));
+ push(tfSev,"Aucune taxe foncière (rubrique 227) saisie pour "+Y+(tfSev==="o"?" — avis attendu vers novembre, à saisir dès réception":" — à saisir avant la déclaration"),bAct.filter(b=>!dOf(b,K227,Y).length&&!tfCouvert(b)));
+ // 2. Historique : rubrique présente les années précédentes mais absente cette année
+ push("o","Charges de syndic (229/230) saisies les années précédentes mais aucune pour "+Y,bAct.filter(b=>!dOf(b,K229,Y).length&&prec.some(y=>dOf(b,K229,y).length)));
+ push("o","Intérêts d’emprunt (250) saisis les années précédentes mais aucun pour "+Y+" — crédit soldé ? à vérifier",bAct.filter(b=>!dOf(b,K250,Y).length&&prec.some(y=>dOf(b,K250,y).length)));
+ // 3. Loyers manquants
+ push("r","Bien loué mais aucun loyer encaissé en "+Y+" — recette manquante ?",bAct.filter(b=>b.statut==="Loué"&&b.loyer&&!loyersY(b)&&(loyersP(b)||locEnPlace(b))));
+ // 4. À ventiler
+ const vent=DB.depenses.filter(d=>bImp.some(b=>b.id===d.bien)&&AN(d)===Y&&(!d.rubrique||rKey(d.rubrique)==="Divers"));
+ if(vent.length)items.push({sev:"o",txt:vent.length+" dépense(s) à ventiler ("+eur(vent.reduce((s,d)=>s+d.montant,0))+") — rubrique « Divers » ou vide, à répartir avant la déclaration",biens:[]});
+ const l223c=DB.depenses.filter(d=>bAct.some(b=>b.id===d.bien)&&AN(d)===Y&&d.rubrique&&rKey(d.rubrique)==="223"&&assCredit(d));
+ if(l223c.length)items.push({sev:"o",txt:l223c.length+" ligne(s) d\u2019assurance cr\u00e9dit ("+eur(l223c.reduce((s,d)=>s+d.montant,0))+") enregistr\u00e9es en rubrique 223 \u2014 d\u00e9ductibles mais \u00e0 d\u00e9clarer ligne 250 avec les int\u00e9r\u00eats d\u2019emprunt",biens:[...new Set(l223c.map(d=>bAct.find(b=>b.id===d.bien)).filter(Boolean))]});
+ const l250p=DB.depenses.filter(d=>bAct.some(b=>b.id===d.bien)&&AN(d)===Y&&d.rubrique&&rKey(d.rubrique)==="250"&&/PNO|propri\u00e9taire non occupant|dommages locatifs/i.test(String(d.fournisseur||"")+" "+String(d.desc||"")));
+ if(l250p.length)items.push({sev:"o",txt:l250p.length+" ligne(s) d\u2019assurance PNO enregistr\u00e9es en rubrique 250 \u2014 \u00e0 d\u00e9clarer ligne 223",biens:[...new Set(l250p.map(d=>bAct.find(b=>b.id===d.bien)).filter(Boolean))]});
+ if(!items.length)return '<div class="kv" style="background:#f0fdf4;margin:6px 0"><span>🤖 Contrôle automatique — rien à signaler : rubriques attendues renseignées</span><span style="color:#059669"><b>✓ Complet</b></span></div>';
+ const nR=items.filter(i=>i.sev==="r").length,nO=items.length-nR;
+ return '<div style="border:1px solid '+(nR?"#fecaca":"#fde68a")+';background:'+(nR?"#fef2f2":"#fffbeb")+';border-radius:10px;padding:10px;margin:8px 0">'
+ +'<b>🤖 Contrôle automatique — '+(nR?nR+" alerte"+(nR>1?"s":""):"")+(nR&&nO?" + ":"")+(nO?nO+" point"+(nO>1?"s":"")+" à vérifier":"")+'</b>'
+ +'<div style="font-size:11px;color:var(--gris)">Compare l’année affichée avec l’historique de chaque logement</div>'
+ +items.map(i=>'<div style="margin:6px 0 0;font-size:12px"><span style="font-weight:700;color:'+(i.sev==="r"?"#b91c1c":"#a16207")+'">'+(i.sev==="r"?"🔴 ":"🟠 ")+'</span>'+esc(i.txt)+(i.biens.length?' — <b>'+i.biens.map(b=>esc(b.nom)).join(", ")+'</b>':'')+'</div>').join("")
+ +(l223c.length?'<button class="btn" style="margin-top:8px" onclick="impFixCredit()">\U0001F527 Corriger : d\u00e9placer les assurances cr\u00e9dit vers la rubrique 250</button>':'')
+ +'</div>';
+}
+function impSousBloc(titre,aide,bImp,f20){
+ const AN=d=>d.annee||+(d.date||"0").slice(0,4);
+ if(!bImp.length)return "";
+ const rbs=[...new Set(DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique).map(d=>rubOf(d.rubrique)))].sort();
+ const rows=[...RUBRIQUES,...rbs.filter(r=>!RUBRIQUES.includes(r))];
+ const dOf=(b,r)=>DB.depenses.filter(d=>d.bien===b.id&&AN(d)===anneeImpots&&d.rubrique&&rubOf(d.rubrique)===r).reduce((s,d)=>s+d.montant,0);
+ const titDep=ls=>{const l2=ls.slice().sort((p,q)=>p.date<q.date?-1:1);return l2.length+" ligne(s)\n"+l2.slice(0,10).map(d=>fmtD(d.date)+" · "+String(d.fournisseur||d.desc||"").slice(0,32)+" · "+eur(d.montant)).join("\n")+(l2.length>10?"\n… +"+(l2.length-10)+" ligne(s)":"");};
+ const at=s=>esc(s).replace(/\n/g,'&#10;');
+ const depOf=b=>DB.depenses.filter(d=>d.bien===b.id&&AN(d)===anneeImpots).reduce((s,d)=>s+d.montant,0)+(f20?20:0);
+ const recOf=b=>DB.recettes.filter(x=>x.bien===b.id&&AN(x)===anneeImpots).reduce((s,x)=>s+x.montant,0);
+ const f20T=f20?20*bImp.length:0;
+ const depT=DB.depenses.filter(d=>AN(d)===anneeImpots&&bImp.some(b=>b.id===d.bien)).reduce((s,d)=>s+d.montant,0)+f20T;
+ const recT=DB.recettes.filter(x=>AN(x)===anneeImpots&&bImp.some(b=>b.id===x.bien)).reduce((s,x)=>s+x.montant,0);
+ return '<div style="border:1px solid var(--bord);border-radius:10px;padding:10px;margin:10px 0 4px">'
+ +'<div style="display:flex;justify-content:space-between;flex-wrap:wrap;align-items:baseline;gap:6px"><b>'+titre+'</b>'
+ +'<span style="font-size:12px">Encaissé <b>'+eur(recT)+'</b> · Dépenses <b>'+eur(depT)+'</b>'+(f20T?' <span style="font-size:10px;color:var(--gris)">(dont forfait '+eur(f20T)+')</span>':'')+' · Résultat <b style="color:'+((recT-depT)>=0?'#059669':'#b91c1c')+'">'+eur(recT-depT)+'</b></span></div>'
+ +'<div style="font-size:11px;color:var(--gris);margin:2px 0 6px">'+aide+'</div>'+impCtrl(bImp)
+ +'<div style="overflow-x:auto;margin-top:4px"><table style="font-size:11px;white-space:nowrap;border-collapse:collapse">'
+ +'<tr><th style="text-align:left;padding:3px 8px 3px 2px">Rubrique '+anneeImpots+'</th>'
+ +bImp.map(b=>'<th title="'+esc(b.nom)+'" style="font-size:10px;padding:3px 5px;max-width:130px;overflow:hidden;text-overflow:ellipsis">'+esc((b.nom||"").slice(0,16))+'</th>').join('')
+ +'<th style="padding:3px 5px">Total</th></tr>'
+ +'<tr style="background:#f0fdf4"><td style="padding:3px 2px" title="Total encaissé sur l\u2019année (loyers + charges + autres recettes) — à reporter en produits de la déclaration"><b>💰 Loyers & charges encaissés</b></td>'
+ +bImp.map(b=>{const v=recOf(b);const lr=DB.recettes.filter(x=>x.bien===b.id&&AN(x)===anneeImpots);return '<td style="padding:3px 5px;color:#059669"'+(lr.length?' title="'+at(lr.length+" ligne(s)\n"+lr.slice(0,8).map(x=>fmtD(x.date)+" · "+String(x.loc||x.rub||x.desc||"").slice(0,26)+" · "+eur(x.montant)).join("\n")+(lr.length>8?"\n…+"+(lr.length-8):""))+'"':'')+'>'+(v?'<b>'+eur(v)+'</b>':'—')+'</td>';}).join('')
+ +'<td style="padding:3px 5px;color:#059669"><b>'+eur(recT)+'</b></td></tr>'
+ +rows.map(r=>{const lsOf=b2=>DB.depenses.filter(d=>d.bien===b2.id&&AN(d)===anneeImpots&&d.rubrique&&rubOf(d.rubrique)===r);
+  const vals=bImp.map(b=>dOf(b,r));const tot=vals.reduce((x,y)=>x+y,0);
+  const cr=r.indexOf('223')===0?bImp.reduce((n,b2)=>n+lsOf(b2).filter(assCredit).length,0):0;
+  return '<tr style="'+(tot?'':'opacity:.55')+'"><td style="padding:3px 2px" title="'+esc(RUBLEGAL[r]||'rubrique libre — à ventiler avant déclaration')+'">'+esc(r)+(cr?'<div style="font-size:9px;color:#c2410c;font-weight:400">⚠ '+cr+' ligne(s) assurance crédit — à déclarer en 250</div>':'')+'</td>'
+  +bImp.map((b,i2)=>{const ls=lsOf(b);return '<td style="padding:3px 5px"'+(ls.length?' title="'+esc(titDep(ls))+'"':'')+'>'+(vals[i2]?eur(vals[i2]):'—')+'</td>';}).join('')
+  +'<td style="padding:3px 5px">'+(tot?'<b>'+eur(tot)+'</b>':'—')+'</td></tr>';}).join('')
+ +(f20?'<tr style="background:#eff6ff"><td style="padding:3px 2px" title="Déduction AUTOMATIQUE appliquée par le fisc si vous ne déduisez pas de frais réels plus élevés : forfait de 20 \u20ac par logement et par an, ligne 222 de la 2044 (art. 31, I-1°-e CGI). Retenez le plus favorable entre frais réels (ligne 221) et forfait."><b>222 · Frais de gestion — forfait 20 \u20ac/logement</b></td>'
+  +bImp.map(()=>'<td style="padding:3px 5px">'+eur(20)+'</td>').join('')
+  +'<td style="padding:3px 5px"><b>'+eur(20*bImp.length)+'</b></td></tr>':'')
+ +'<tr style="border-top:2px solid var(--bord)"><td style="padding:4px 2px"><b>Total dépenses</b></td>'
+ +bImp.map(b=>'<td style="padding:4px 5px"><b>'+eur(depOf(b))+'</b></td>').join('')
+ +'<td style="padding:4px 5px"><b>'+eur(depT)+'</b></td></tr>'
+ +'<tr><td style="padding:3px 2px"><b>Résultat</b></td>'
+ +bImp.map(b=>{const r2=recOf(b)-depOf(b);return '<td style="padding:3px 5px"><b style="color:'+(r2>=0?'#059669':'#b91c1c')+'">'+eur(r2)+'</b></td>';}).join('')
+ +'<td style="padding:3px 5px"><b style="color:'+((recT-depT)>=0?'#059669':'#b91c1c')+'">'+eur(recT-depT)+'</b></td></tr>'
+ +'</table></div>'
+ +(f20?'<div style="font-size:10px;color:var(--gris);margin-top:4px">Forfait 20 \u20ac/logement (ligne 222) déduit automatiquement par le fisc si supérieur à vos frais de gestion réels (ligne 221) — le total dépenses ci-dessus l\u2019inclut ; retirez-le si vous déduisez des frais réels plus élevés.</div>':'')
+ +'</div>';
+}
+
+function adminHtml(){
+ const AN=d=>d.annee||+(d.date||"0").slice(0,4);
+ const rbs=[...new Set(DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique).map(d=>rubOf(d.rubrique)))].sort();
+ const allRubs=[...RUBRIQUES,...rbs.filter(r=>!RUBRIQUES.includes(r))];
+ const bImp=DB.biens.filter(b=>{const rg=regimeOf(b);return impDecl==="foncier"?rg==="nu":impDecl==="bic"?rg==="meuble":rg==="sci";});
+ const tbl=DB.biens.map(b=>{const bal=balance(b.id,anneeImpots),nd=DB.depenses.filter(d=>d.bien===b.id).length;
+ return `<tr><td>${b.nom}</td><td><span class="pill ${b.statut==="Loué"?"ok":b.statut==="Travaux"?"w":"b"}">${b.statut}</span></td>
+ <td>${b.loyer?eur(b.loyer+(b.charges||0)):"—"}</td><td class="${bal.n>=0?"pos":"neg"}">${eur(bal.n)}</td><td>${nd}</td></tr>`}).join("");
+ return `<button class="ret" onclick="go('accueil')">←</button>
+ <div style="display:flex;gap:18px;flex-wrap:wrap"><div style="flex:2;min-width:340px">
+ <div class="card"><b>📊 Vue d'ensemble ${anneeImpots}</b><table><tr><th>Logement</th><th>Statut</th><th>Loyer CC</th><th>Balance</th><th>Dép.</th></tr>${tbl}</table></div>
+ <div class="card"><b>🧾 Impôts ${anneeImpots} — déclarations</b>
+ <select style="width:auto;margin:6px 0" onchange="impDecl=this.value;render()"><option value="perso" ${impDecl==="perso"?"selected":""}>🏠 Perso — 2044 (nus) + 2031 (meublés)</option><option value="sci" ${impDecl==="sci"?"selected":""}>🏢 SCI — 2072</option></select>
+ <div style="font-size:11px;color:var(--gris);margin:2px 0 6px">${impDecl==="sci"?"Biens en SCI : liasse 2072-S / 2072-SD (résultat fiscal), à reporter sur la 2065 — les dépenses suivent la comptabilité de la société.":"Déclarations personnelles groupées : locations nues au réel (2044) et locations meublées LMNP (liasse 2031 + report 2042-C-PRO, ou micro-BIC si recettes ≤ 77 000 €). Chaque logement suit son régime fiscal."}</div>
+ <div style="display:flex;gap:10px;align-items:center;margin:8px 0"><button class="btn" onclick="anneeImpots--;render()">◀</button><b>${anneeImpots}</b><button class="btn" onclick="anneeImpots++;render()">▶</button><span style="font-size:11px;color:var(--gris)">Totaux par appartement × rubrique, prêts à saisir</span></div>
+ ${impDecl==="sci"
+  ?impSousBloc("🏢 2072 — SCI · résultat fiscal"+(anneeImpots?" "+anneeImpots:""),"Liasse 2072-S / 2072-SD, à reporter sur la 2065. Répartition possible par lot si la SCI déclare lot par lot.",DB.biens.filter(b=>regimeOf(b)==="sci"))
+  :impSousBloc("📍 2044 — Revenus fonciers · locations nues"+(anneeImpots?" "+anneeImpots:""),"Régime réel : loyers et charges déductibles ligne par ligne (2044).",DB.biens.filter(b=>regimeOf(b)==="nu"),true)
+  +impSousBloc("🏠 2031 — BIC · locations meublées"+(anneeImpots?" "+anneeImpots:""),"LMNP : liasse 2031 + report 2042-C-PRO (ou micro-BIC si recettes ≤ 77 000 €).",DB.biens.filter(b=>regimeOf(b)==="meuble"))}
+ <div style="flex:1;min-width:280px">
+ <div class="card"><b>👤 Utilisateurs & PIN</b>
+  ${DB.users.map((u,i)=>`<div class="kv"><span>${u.nom} (${u.appareil})</span><span><input style="width:80px;margin:0" value="${u.pin}" onchange="DB.users[${i}].pin=this.value;save()"></span></div>`).join("")}
+  <button class="btn" onclick="const n=prompt('Nom ?');if(n){DB.users.push({nom:n,pin:'1111',appareil:'—'});save();render()}">+ Utilisateur</button></div>
+ <div class="card"><b>🏢 Annuaire des syndics</b>${synAnnHtml()}<div style="font-size:11px;color:var(--gris);margin-top:6px">Base commune des syndics : choisie par menu déroulant dans la fiche de chaque logement. Plusieurs points de contact possibles par syndic (ex : une interlocutrice pour le local pro, une autre pour un immeuble).</div></div>
+ <div class="card"><b>👤 Identité du bailleur (documents)</b>
+ ${bailleurHtml()}</div>
+ <div class="card"><b>✉️ Modèles de mail</b>${modelesHtml()}<div style="font-size:11px;color:var(--gris);margin-top:6px">Placeholders : {loc} (nom du locataire), {bien} (logement). Stockés dans la base, exportables en JSON.</div></div>
+  <div class="card"><b>☁️ Synchro Dropbox</b>
+ <div style="font-size:11px;color:var(--gris)">Les jetons Dropbox expirent au bout de ~4 h. Autorise une fois avec le bouton 🔗 : l'application renouvellera le jeton automatiquement, plus rien à refaire. Préalable sur dropbox.com/developers/apps → ton application : Permissions « files.content.write / files.content.read » et Redirect URI : <b>https://etiennetr-cyber.github.io/gestion-immo/</b></div>
+ <label>Clé de l'application (App key — sur la page de ton app Dropbox)</label><input id="dbx_ck" value="${esc(dbxClientId())}" onchange="localStorage.setItem('dbx_client',this.value.trim());save()">
+ <button class="btn g grand" onclick="dbxAuthorize()">🔗 Autoriser Dropbox (jetons renouvelés automatiquement)</button>
+ ${dbxRefreshTok()?"<div style='font-size:12px;color:#15803d;margin-top:4px'>✓ Renouvellement automatique actif</div>":"<div style='font-size:12px;color:var(--gris);margin-top:4px'>Dépannage : jeton manuel (expire ~4 h, à recoller)</div>"}
+ <label>Jeton d'accès (manuel, dépannage)</label><input type="password" id="dbx_tok" value="${esc(dbxTok())}" onchange="dbxSetTok(this.value)">
+ <label>Dossier Dropbox</label><input id="dbx_dnom" value="${esc(dbxCfg().dnom)}" onchange="dbxCfg().dnom=this.value;save()">
+ <label>Nom du fichier de base</label><input id="dbx_bnom" value="${esc(dbxBaseNom())}" onchange="dbxCfg().bnom=this.value;save()">
+ <div style="font-size:11px;color:var(--gris)">Si plusieurs fichiers .json sont présents dans le dossier, la récupération propose automatiquement le plus récent. Avant chaque envoi, l'ancienne base est archivée dans un sous-dossier « archives ». Si la version Dropbox est plus récente que la tienne, un choix est proposé : récupérer ou écraser.</div>
+ <label>Dossier EDL (documents d'état des lieux)</label><input id="dbx_edl" value="${esc(dbxCfg().edlDnom)}" onchange="dbxCfg().edlDnom=this.value;save()">
+ <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" style="width:auto;margin:0" ${dbxCfg().auto?"checked":""} onchange="dbxCfg().auto=this.checked;save()"> Envoi automatique (5 s après chaque modification)</label>
+ <button class="btn" onclick="dbxTest()">✅ Tester la connexion</button>
+ <button class="btn g" onclick="dbxPush()">☁️ Envoyer la base</button>
+ <button class="btn" onclick="dbxPull()">⬇️ Récupérer la base</button>
+ <div style="font-size:11px;color:var(--gris);margin-top:4px">${localStorage.getItem("dbx_last")?"Dernière synchro : "+new Date(localStorage.getItem("dbx_last")).toLocaleString("fr-FR"):"Jamais synchronisé"}</div></div>
+ <div class="card"><b>🔗 Agenda TJT (agenda familial)</b>
+ <div style="font-size:11px;color:var(--gris)">Le bouton 📅 envoie le rendez-vous dans l’agenda familial « RDV immo » via Dropbox — visible après une synchro de l’agenda. Prérequis (une seule fois) : sur la page de l’appli Dropbox « Agenda TJT » (dropbox.com/developers/apps), ajoutez l’adresse <b>https://etiennetr-cyber.github.io/gestion-immo/</b> dans les Redirect URIs.</div>
+ <label>Clé de l’application Dropbox « Agenda TJT » (App key)</label><input id="ajt_ck" value="${esc(ajtKey())}" onchange="localStorage.setItem('ajtImmoKey',this.value.trim());render()">
+ <label>Dossier Dropbox de l’agenda</label><input id="ajt_dos" value="${esc(ajtDossier())}" onchange="localStorage.setItem('ajtImmoDossier',this.value.trim());save()">
+ <button class="btn g grand" onclick="ajtConnect()">🔐 Se connecter à l’agenda (renouvellement automatique)</button>
+ ${ajtRefreshTok()?"<div style='font-size:12px;color:#15803d;margin-top:4px'>✓ Agenda TJT connecté — renouvellement automatique actif</div>":"<div style='font-size:12px;color:var(--gris);margin-top:4px'>Non connecté : le bouton 📅 télécharge alors un fichier .ics à ouvrir dans le calendrier de votre choix.</div>"}
+ </div>
+ <div class="card"><b>💾 Données — 💾 local (navigateur) · ☁️ Dropbox</b>
+  <button class="btn" onclick="exporter()">📤 Export JSON</button>
+  <label class="btn gr" style="cursor:pointer">📥 Import JSON<input type="file" accept=".json" style="display:none" onchange="importer(this)"></label>
+  <button class="btn" onclick="loadDemo()">🎬 Base de démonstration (fictive)</button>
+  <button class="btn r" onclick="if(confirm('Tout effacer et repartir de la base initiale ?')){DB=seed();save();render()}">↺ Réinitialiser</button>
+  <div style="font-size:11px;color:var(--gris);margin-top:8px">${DB.recettes.length} loyers · ${DB.depenses.length} dépenses · ${DB.edls.length} EDL. Base alimentable en permanence.</div></div>
+</div></div>`;}
+function avenantModal(bid){
+ const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ const enp=DB.locataires.filter(x=>x.bienId===bid&&String(x.statut||"").includes("en place"));
+ openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">📝 Avenant au bail</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
+ +'<div class="kv"><span>Logement</span><span style="font-weight:400">'+esc(b.nom)+'</span></div>'
+ +'<div class="kv"><span>Locataires en place</span><span style="font-weight:400;font-size:12px">'+(enp.length?esc(enp.map(x=>x.nom).join(" et ")):"—")+'</span></div>'
+ +'<div class="kv"><span>Bail initial</span><span style="font-weight:400">'+(b.bail?fmtD(b.bail):"à compléter")+'</span></div>'
+ +'<label>Objet de l\'avenant</label><select id="av_ty">'
+ +'<option value="ajout">Ajout de locataire (colocataire / conjoint)</option>'
+ +'<option value="depart">Départ d\'un locataire</option>'
+ +'<option value="equip">Ajout d\'équipement (climatisation, etc.)</option>'
+ +'<option value="libre">Modification libre</option></select>'
+ +fld("Date de l\'avenant",new Date().toISOString().slice(0,10),"av_dt","date")
+ +'<label>Détails / précisions (nom du locataire ajouté ou partant, équipement, montant modifié…)</label><textarea id="av_tx" rows="3"></textarea>'
+ +'<div style="font-size:11px;color:var(--gris)">L\'entretien courant (notamment périodique) d\'un équipement ajouté reste une réparation locative (art. 1754 C. civ., décret n°87-712) : la clause est licite.</div>'
+ +'<button class="btn g grand" onclick="avenantGo(\''+bid+'\')">📄 Générer l\'avenant (Word)</button>');}
+function avenantGo(bid){
+ const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};
+ const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ const ty=v("av_ty")||"libre",dt=v("av_dt"),tx=v("av_tx");
+ const enp=DB.locataires.filter(x=>x.bienId===bid&&String(x.statut||"").includes("en place"));
+ const locs=enp.map(x=>x.nom).join(" et ")||"………";
+ const obj={ajout:"<b>Ajout de locataire.</b> M./Mme "+(tx||"………")+" est admis(e) comme colocataire et cotitulaire du bail à compter du ………. Il/elle rejoint les locataires existants, bénéficie des mêmes droits et en assume les obligations, solidairement avec eux pour la totalité du loyer et des charges.", depart:"<b>Départ d\'un locataire.</b> M./Mme "+(tx||"………")+" quitte le logement le ………. Il/elle demeure tenu(e) des obligations nées avant son départ ; le bail se poursuit au profit du/des locataires restants, désormais seuls titulaires du contrat et solidairement responsables de l\'ensemble du loyer et des charges.", equip:"<b>Ajout d\'équipement.</b> Le bailleur installe dans le logement : "+(tx||"………")+". Le locataire en assume l\'usage. Conformément à l\'article 1754 du Code civil et à l\'annexe VI du décret n°87-712 du 19 août 1987, l\'entretien courant de cet équipement — <b>y compris son entretien périodique</b> — est une réparation locative à la charge du locataire, qui en justifiera l\'exécution (facture/attestation) à chaque échéance annuelle.", libre:"<b>Modification conventionnelle.</b> "+(tx||"………")}[ty];
+ const corps="<h2 style='text-align:center'>AVENANT AU CONTRAT DE LOCATION</h2>"
+ +"<h3>Références</h3><p>Avenant au contrat de location portant sur le logement : <b>"+esc(b.nom)+"</b>, dont le bail initial prend effet le "+(b.bail?fmtD(b.bail):"………")+".</p>"
+ +"<h3>Entre les soussignés</h3><p>LE BAILLEUR : M./Mme …………, demeurant à …………<br>LE(S) LOCATAIRE(S) : "+esc(locs)+"</p>"
+ +"<h3>Objet de l\'avenant</h3><p>"+obj+"</p>"
+ +"<h3>Effet de l\'avenant</h3><p>Sauf dispositions contraires ci-dessus, l\'avenant ne modifie aucune autre clause du bail initial, qui demeure applicable. Il est établi en autant d\'exemplaires que de parties.</p>"
+ +"<h3>Fait à ………, le "+(dt?fmtD(dt):"………")+"</h3><p>Signature du bailleur : …………<br>Signature(s) du/des locataire(s) : …………</p>";
+ docWord("Avenant - "+b.nom,corps);closeModal();toast("Avenant généré ✓");}
+function docWordBail(bid){
+ const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ const corps="<h2 style='text-align:center'>CONTRAT DE LOCATION — "+esc(b.nom)+"</h2>"
+ +"<h3>Entre les soussignés</h3><p>LE BAILLEUR : M./Mme ……………………………………, demeurant à ……………………………………<br>ET LE LOCATAIRE : M./Mme ……………………………………, demeurant à ……………………………………</p>"
+ +"<h3>Loi applicable</h3><p>Le présent contrat est soumis aux dispositions de la <b>loi n°89-462 du 6 juillet 1989</b> tendant à améliorer les rapports locatifs, ainsi qu’aux articles 1709 et suivants du Code civil, et est établi conformément au contrat type issu du <b>décret n°2026-596 du 6 juillet 2026</b>, applicable aux contrats conclus ou renouvelés à compter du <b>1er octobre 2026</b>.</p>"
+ +"<h3>Destination du bail</h3><p>Le bailleur loue au locataire le logement à destination d’habitation en tant que résidence principale.</p>"
+ +"<h3>Adresse du logement</h3><p>"+esc(b.nom)+" — description, surface et composition : …………………………</p>"
+ +"<h3>Durée du contrat</h3><p>Conclu pour une durée de <b>3 ans</b> (location vide) ou <b>1 an</b> (location meublée), renouvelable par tacite reconduction. Prise d’effet : le ………………</p>"
+ +"<h3>Montant du loyer et des charges</h3><p>Loyer mensuel : <b>"+(b.loyer?eur(b.loyer)+" HC":"……… € HC")+"</b>. Charges forfaitaires : <b>"+(b.charges?eur(b.charges):"……… €")+"</b> par mois (eau, charges communes, provision taxe d’enlèvement des ordures ménagères). Payables entre le 1er et le 5 de chaque mois. Révision annuelle à la date anniversaire selon l’IRL (INSEE) du dernier trimestre connu.</p>"
+ +"<h3>Dépôt de garantie</h3><p>……… € (1 mois de loyer HC en location vide, 2 mois en meublé), restitué sous 1 mois après l’état des lieux de sortie, ou 2 mois maximum en cas de dégradations constatées.</p>"
+ +"<h3>Clause résolutoire — impayés (obligatoire, décret n°2026-596)</h3><p>En cas de défaut de paiement du loyer ou des charges aux termes convenus, ou de non-versement du dépôt de garantie, le bail sera résilié de plein droit. Cette clause ne produira effet que <b>six semaines</b> après la date d’un commandement de payer demeuré infructueux. Une décision de justice demeure nécessaire pour l’expulsion du locataire.</p>"
+ +"<h3>Autres clauses résolutoires (possibles)</h3><p>— Défaut d’assurance des risques locatifs : résiliation de plein droit un mois après un commandement demeuré infructueux.<br>— Troubles de voisinage constatés par une décision de justice passée en force de chose jugée.<br>— Non-respect de la servitude de résidence principale instituée par le PLU.</p>"
+ +"<h3>Résidence principale (mention art. L.151-14-1 du code de l’urbanisme)</h3><p>Si la commune a institué, pour toute nouvelle construction, une servitude de résidence principale, le logement est réservé à l’usage de résidence principale.</p>"
+ +"<h3>Coordonnées téléphoniques (facultatif)</h3><p>Bailleur : ………………  ·  Locataire : ………………</p>"
+ +"<h3>Forme du congé, durée du préavis</h3><p>Par le locataire : à tout moment, préavis d’un mois. Par le bailleur : à l’expiration du bail ou de ses renouvellements, préavis de 6 mois ; refus de renouvellement motivé par reprise, vente ou motif légitime et sérieux, notifié 3 mois avant l’expiration. Congé signifié par LRAR ou acte d’huissier.</p>"
+ +"<h3>Clause pénale</h3><p>À défaut de libérer les lieux à la date convenue, le locataire devra payer au bailleur une somme égale à 20 % des sommes dues, sans que ce paiement le dispense du règlement des sommes impayées et des frais de recouvrement.</p>"
+ +"<h3>Mise à disposition de meubles et électroménager</h3><p>Le bailleur met à disposition, à titre gratuit, les meubles et appareils listés en annexe 1. Ils restent sa propriété et seront restitués en fin de bail dans leur état initial, hors usure normale. Toute panne ou dégradation sera signalée sous 48 h.</p>"
+ +"<h3>Annexes</h3><p>1. Inventaire des meubles · 2. État des lieux d’entrée · 3. DPE · 4. Notice d’information · 5. Attestation d’assurance des risques locatifs (à fournir avant l’entrée dans les lieux)</p>"
+ +"<p><br>Fait à Toulon, le ………………, en deux exemplaires.<br><br>Le Bailleur : ……………… &nbsp;&nbsp; Le Locataire : ………………</p>";
+ docWord("Bail_"+b.nom,corps);}
+const DEFAUTS={assur:{titre:"Relance annuelle — attestation d’assurance locataire",corps:"Bonjour,\n\nLa loi n°89-462 du 6 juillet 1989 impose à tout locataire de s’assurer contre les risques locatifs et de remettre chaque année l’attestation au bailleur.\n\nVotre attestation d’assurance pour le logement {bien} arrive à échéance. Je vous remercie de me transmettre le nouveau certificat d’assurance des risques locatifs pour l’année à venir, dès réception de votre assureur.\n\nJe vous rappelle qu’en cas de non-assurance, le bail peut être résilié (clause résolutoire du bail).\n\nCordialement,\nLe bailleur"},quittance:{titre:"Quittance de loyer — {mois}",corps:"Bonjour,\n\nVeuillez trouver ci-joint la quittance de loyer relative à {mois} pour le logement {bien} : {montant} (loyer et charges), réglée par {loc}.\n\nJe reste à votre disposition pour toute question.\n\nCordialement,\nLe bailleur"},recu:{titre:"Reçu — dépôt de garantie — {bien}",corps:"Bonjour,\n\nJe vous confirme la bonne réception du dépôt de garantie de {montant} pour la location du logement {bien}.\n\nCe dépôt sera restitué au plus tard deux mois après la remise des clés concomitante à l\u2019état des lieux de sortie, déduction faite des éventuelles sommes restant dues.\n\nCordialement,\nLe bailleur"},relance:{titre:"Loyer de {mois} en retard — {bien}",corps:"Bonjour,\n\nSauf erreur de ma part, je n’ai pas encore encaissé le loyer de {mois} pour le logement {bien} ({montant} CC).\n\nJe te remercie de procéder au règlement dès que possible ou de me tenir informé(e) en cas de difficulté.\n\nCordialement,\nLe bailleur"},revision:{titre:"Révision annuelle du loyer — {bien}",corps:"Bonjour,\n\nConformément à la clause de révision du bail et à l'article 17-1 de la loi n°89-462 du 6 juillet 1989, je vous informe que le loyer du logement {bien} est révisé.\n\nIndice de référence : IRL {ref}. Dernier indice publié : {irl}, contre {irlav} pour le même trimestre de l'année précédente, soit une variation de {pct}.\n\nLe loyer mensuel hors charges passe donc de {ancien} à {nouveau}, à compter du {date}.\n\nJe vous remercie de bien vouloir ajuster vos règlements. Pour toute question, je reste à votre disposition.\n\nCordialement,\nLe bailleur"},depart:{titre:"Départ du logement {bien} — récapitulatif",corps:"Bonjour {loc},\n\nJe confirme la bonne réception de ton préavis de départ pour le logement {bien}.\n\nDate prévisionnelle de départ : {depart}.\nDate de l'état des lieux de sortie : {edlDate}.\n\nDernier règlement au prorata : {prorata}.\n\nJe te propose également une pré-visite du logement avant ton départ, afin d'anticiper ensemble les petites remises en état — dis-moi ce qui t'arrange.\n\nPour l'état des lieux de sortie, merci de prévoir l'attestation d'assurance en cours, l'ensemble des clés et le relevage des compteurs.\n\nCordialement,\nLe bailleur"}};
+function getModele(id){if(!DB.modeles)DB.modeles=[];let mo=DB.modeles.find(x=>x.id===id);if(!mo){mo={id:id,titre:(DEFAUTS[id]||{}).titre||id,corps:(DEFAUTS[id]||{}).corps||""};DB.modeles.push(mo);}return mo;}
+function modelesHtml(){seedModeles();
+ let h=DB.modeles.map((mo,i)=>"<div style='border:1px solid #d1d5db;border-radius:8px;padding:8px;margin:8px 0'>"
+ +"<div style='display:flex;gap:6px;align-items:center'><input style='flex:1;font-weight:700;margin:0' value=\""+esc(mo.titre)+"\" onchange=\"DB.modeles["+i+"].titre=this.value;save();toast('Titre enregistré ✓')\">"
+ +(DEFAUTS[mo.id]?"<button class='btn' style='padding:2px 8px' title='Réinitialiser au texte par défaut' onclick='mdlReset("+i+")'>↺</button>":"")
+ +"<button class='btn r' style='padding:2px 8px' onclick='mdlDel("+i+")'>🗑</button></div>"
+ +"<textarea rows='5' style='margin-top:6px' onchange=\"DB.modeles["+i+"].corps=this.value;save();toast('Modèle enregistré ✓')\">"+esc(mo.corps)+"</textarea>"
+ +"<div><button class='btn' style='padding:2px 10px;font-size:11px' onclick='mdlTest("+i+")'>👁 Aperçu du mail</button></div></div>").join("");
+ h+="<div style='display:flex;gap:6px;flex-wrap:wrap;margin-top:8px'>"
+ +"<button class='btn g' onclick='mdlNew()'>＋ Nouveau modèle</button>"
+ +"<button class='btn' onclick='mdlExport()'>📤 Exporter</button>"
+ +"<label class='btn' style='cursor:pointer'>📥 Importer des modèles<input type='file' accept='.json' style='display:none' onchange='mdlImport(this)'></label></div>";
+ return h;}
+function mdlNew(){openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>＋ Nouveau modèle de mail</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +fld("Titre (sera l'objet du mail)","","md_tt")
+ +"<label>Corps du mail — variables : {loc}, {bien}, {mail}</label><textarea id='md_co' rows='6'></textarea>"
+ +"<button class='btn g grand' onclick='mdlSave()'>💾 Enregistrer</button>");}
+function mdlSave(){const t=(document.getElementById("md_tt").value||"").trim();if(!t){toast("Titre obligatoire");return;}
+ if(!DB.modeles)DB.modeles=[];
+ DB.modeles.push({id:"m"+Date.now().toString(36)+Math.random().toString(36).slice(2,5),titre:t,corps:document.getElementById("md_co").value||""});
+ save();closeModal();render();toast("Modèle créé ✓");}
+function mdlDel(i){const mo=DB.modeles[i];if(mo&&(mo.id==="assur"||mo.id==="quittance"||mo.id==="relance"||mo.id==="revision"||mo.id==="depart")){toast("Modèle système (relance assurance / envoi de quittance) — non supprimable, il est utilisé par l'outil");return;}if(!confirm("Supprimer ce modèle ?"))return;DB.modeles.splice(i,1);save();render();toast("Modèle supprimé");}
+function mdlReset(i){const mo=DB.modeles[i];const d=DEFAUTS[mo.id];if(!d){toast("Pas de texte par défaut pour ce modèle");return;}
+ mo.titre=d.titre;mo.corps=d.corps;save();render();toast("Modèle réinitialisé au texte par défaut ✓");}
+function mdlTest(i){const mo=DB.modeles[i];const l=DB.locataires.find(x=>String(x.statut||"").includes("en place"));const bn=l?DB.biens.find(b=>b.id===l.bienId):null;
+ const corps=mo.corps.replace(/\{loc\}/g,l?(l.nom||""):"{loc}").replace(/\{bien\}/g,bn?bn.nom:"{bien}").replace(/\{mail\}/g,(l&&l.mail)||"{mail}");
+ openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>👁 "+esc(mo.titre)+"</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +"<div style='font-size:11px;color:var(--gris);margin:4px 0'>Aperçu (variables remplacées avec le premier locataire en place : "+esc(l?l.nom:"aucun")+")</div>"
+ +"<div style='white-space:pre-wrap;font-size:13px;margin:8px 0;border:1px solid #e5e7eb;border-radius:8px;padding:8px'>"+esc(corps)+"</div>");}
+function mdlWrite(bid,lid){seedModeles();if(!DB.modeles||!DB.modeles.length){toast("Aucun modèle — créez-en un dans Réglages");return;}
+ openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>✉️ Écrire au locataire</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +"<div style='font-size:12px;color:var(--gris);margin:6px 0'>Choisissez un modèle — {loc}, {bien} et {mail} seront remplacés automatiquement.</div>"
+ +DB.modeles.map((mo,i)=>"<button class='btn grand' style='margin-top:6px;text-align:left' onclick=\"mdlSend("+i+",'"+bid+"','"+lid+"')\">"+esc(mo.titre)+"</button>").join(""));}
+function mdlSend(i,bid,lid){const mo=DB.modeles[i];const l=DB.locataires.find(x=>x.id===lid);const bn=DB.biens.find(x=>x.id===bid);
+ if(!l||!l.mail){toast("⚠️ Pas d'email renseigné pour ce locataire — complète sa fiche");return;}
+ const corps=String(mo.corps||"").replace(/\{loc\}/g,l.nom||"").replace(/\{bien\}/g,bn?bn.nom:"").replace(/\{mail\}/g,l.mail||"");
+ mailTo(l.mail,mo.titre||"",corps);}
+function mdlExport(){const a=document.createElement("a");
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(DB.modeles||[],null,1)],{type:"application/json"}));
+ a.download="modeles-mails-immo.json";a.click();toast("Modèles exportés ✓ ("+(DB.modeles||[]).length+")");}
+function mdlImport(inp){const f=inp.files&&inp.files[0];if(!f)return;const fr=new FileReader();
+ fr.onload=e=>{try{let j=JSON.parse(e.target.result);if(!Array.isArray(j))j=j.modeles||[];
+  if(!DB.modeles)DB.modeles=[];let n=0;
+  j.forEach(m=>{if(!m||!m.titre||!m.corps)return;
+   const ex=DB.modeles.find(x=>x.id===m.id);
+   if(ex){if(ex.titre!==m.titre||ex.corps!==m.corps){ex.titre=m.titre;ex.corps=m.corps;n++;}}
+   else{DB.modeles.push({id:m.id||("m"+Math.random().toString(36).slice(2)),titre:m.titre,corps:m.corps});n++;}});
+  save();render();toast(n+" modèle(s) importé(s) ✓");}catch(err){toast("Fichier JSON invalide");}};
+ fr.readAsText(f);}
+
+const REGIMES=[["nu","Location nue — 2044"],["meuble","Location meublée — BIC"],["perso","Usage perso (non déclaré)"],["sci","SCI — 2072"]];
+function regimeOf(b){return b.regime||(b.meuble?"meuble":(b.statut==="Usage perso"?"perso":"nu"));}
+function bienModal(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>⚙️ Paramètres du logement</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
+ +fld("Nom du logement",b.nom,"bf_nom")+fld("Adresse",b.adresse,"bf_ad")
+ +'<label>Statut</label><select id="bf_st">'+["Loué","À louer","Travaux","Usage perso","Copro"].map(s=>'<option'+(b.statut===s?" selected":"")+'>'+s+'</option>').join("")+'</select>'
+ +'<label>Régime fiscal</label><select id="bf_rg">'+REGIMES.map(g=>'<option value="'+g[0]+'"'+(regimeOf(b)===g[0]?" selected":"")+'>'+g[1]+'</option>').join("")+'</select>'
+ +fld("Loyer principal HC (€)",b.loyer,"bf_loy","number")+fld("Provisions charges (€)",b.charges,"bf_ch","number")
+ +'<button class="btn g grand" onclick="bienSave(\''+bid+'\')">💾 Enregistrer</button>');}
+function bienSave(bid){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ if(v("bf_nom"))b.nom=v("bf_nom");b.adresse=v("bf_ad");
+ const st=v("bf_st");if(st)b.statut=st;
+ const rg=v("bf_rg");if(rg)b.regime=rg;b.meuble=(rg==="meuble");
+ const lo=parseFloat(v("bf_loy").replace(",","."));if(!isNaN(lo))b.loyer=lo;
+ const ch=parseFloat(v("bf_ch").replace(",","."));if(!isNaN(ch))b.charges=ch;
+ save();closeModal();render();}
+function diagHtml(bid){const bn=DB.biens.find(x=>x.id===bid);if(!bn)return"";
+ const dg=bn.diagnostics||[];
+ if(!dg.length)return "<div class='card'><b>🩺 Diagnostics</b><div style='font-size:12px;color:var(--gris)'>Aucun diagnostic enregistré pour ce bien.</div></div>";
+ const auj=new Date(),op=!!DIAGOPEN[bid];
+ const isExp=d=>{const v=String(d.validite||"");return /p[ée]rim[ée]|expir/i.test(v)||(v.length>=10&&/^\d{4}-\d{2}-\d{2}/.test(v)&&new Date(v.slice(0,10))<auj);};
+ const exp=dg.filter(isExp).length;
+ const lignes=dg.map(d=>{let col="#16a34a",txt="valide";const v=String(d.validite||"");
+  if(isExp(d)){col="#dc2626";txt="PÉRIMÉ";}
+  else if(/[àa] confirm/i.test(v+" "+String(d.note||""))){col="#d97706";txt="à vérifier / confirmer";}
+  else if(/^\d{4}-\d{2}-\d{2}/.test(v))txt="valide jusqu’au "+fmtD(v.slice(0,10));
+  else if(v)txt=v.slice(0,44);
+  return "<div class='kv'><span>"+esc(d.type||"Diagnostic")+"</span><span style='font-size:11px;text-align:right'><b style='color:"+col+"'>"+esc(String(d.resultat||d.note||"—").slice(0,44))+"</b><br><small style='font-weight:400;color:var(--gris)'>"+txt+(d.date?" · établi le "+fmtD(d.date):"")+(d.diagnostiqueur?" · "+esc(String(d.diagnostiqueur).slice(0,30)):"")+"</small></span></div>";}).join("");
+ return "<div class='card'>"+(exp?"<span style='float:right;font-size:10px;background:#fee2e2;color:#b91c1c;font-weight:700;border-radius:999px;padding:2px 8px'>⚠ "+exp+" périmé"+(exp>1?"s":"")+"</span>":"")+"<b style='cursor:pointer' onclick=\"DIAGOPEN['"+bid+"']=!DIAGOPEN['"+bid+"'];render()\">"+(op?"▾":"▸")+" 🩺 Diagnostics ("+dg.length+")</b>"+(op?(exp?"<div style='font-size:11px;color:#dc2626'>⚠️ "+exp+" diagnostic(s) périmé(s) — à refaire</div>":"")+lignes:"")+"</div>";}
+function assurSave(bid){const loc=DB.locataires.filter(x=>x.bienId===bid).find(x=>String(x.statut||"").includes("en place"));
+ if(!loc){toast("Aucun locataire en place pour ce logement");return;}
+ const d=document.getElementById("af_d_"+bid),c=document.getElementById("af_c_"+bid);
+ loc.assur=d?String(d.value).trim():"";loc.comp=c?String(c.value).trim():"";
+ save();render();toast("Assurance locataire enregistrée ✓");}
+function assurHtml(bid){const bn=DB.biens.find(x=>x.id===bid);
+ const loc=DB.locataires.filter(x=>x.bienId===bid).find(x=>String(x.statut||"").includes("en place"));
+ if(!bn||!loc)return "";
+ const mo=getModele("assur");
+ const corps=String(mo.corps||"").replace(/\{loc\}/g,loc.nom||"locataire").replace(/\{bien\}/g,bn.nom).replace(/\{mail\}/g,loc.mail||"");
+ const btn=loc.mail?"<button class='btn' style='margin-top:6px' onclick='"+mailAttrDem(bid,loc.mail,"Assurance des risques locatifs — "+bn.nom,corps)+"'>✉️ Envoyer la demande d'attestation (modèle « "+esc(mo.titre)+" »)</button>":"<div style='font-size:12px;color:#b91c1c'>⚠️ Pas d'email renseigné pour ce locataire — complète sa fiche.</div>";
+ const comp=loc.comp?" · Compagnie : <b>"+esc(loc.comp)+"</b>":"";
+ const inp="<div style='margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center'><label style='margin:0;font-size:11px'>Attestation valable jusqu'au</label><input type='date' id='af_d_"+bid+"' value='"+String(loc.assur||"")+"'><input placeholder='Compagnie' id='af_c_"+bid+"' value='"+esc(loc.comp||"")+"' style='flex:1;min-width:110px'><button class='btn g' style='padding:4px 10px' onclick='assurSave(\""+bid+"\")'>💾 Enregistrer</button></div>";
+ if(!loc.assur)return "<div class='card' style='background:#fef2f2'><b>🛡️ Assurance locataire : non renseignée</b><div style='font-size:12px'>Aucune date d'attestation pour "+esc(loc.nom||"le locataire")+". Demande le certificat par mail (bouton ci-dessous), puis enregistre ici la date de validité pour activer le rappel annuel.</div>"+inp+btn+"</div>";
+ const auj=new Date();const a=new Date(loc.assur);
+ if(a<auj)return "<div class='card' style='background:#fef2f2'><b>🛡️ Assurance locataire : périmée</b><div style='font-size:12px'>Attestation échue depuis le "+fmtD(loc.assur)+comp+" — réclame le nouveau certificat par mail, puis mets à jour la date ci-dessous.</div>"+inp+btn+"</div>";
+ let nd=new Date(auj.getFullYear(),a.getMonth(),a.getDate());if(nd<auj)nd=new Date(auj.getFullYear()+1,a.getMonth(),a.getDate());
+ const jours=Math.round((nd-auj)/864e5);
+ const iso=nd.getFullYear()+"-"+String(nd.getMonth()+1).padStart(2,"0")+"-"+String(nd.getDate()).padStart(2,"0");
+ if(jours>30)return "<div class='card' style='background:#f0fdf4'><b>🛡️ Assurance locataire : à jour</b><div style='font-size:12px'>Échéance le "+fmtD(iso)+" (dans "+jours+" jours)"+comp+".</div>"+inp+"</div>";
+ return "<div class='card' style='background:#fffbeb'><b>🛡️ Assurance locataire à renouveler</b><div style='font-size:12px'>Échéance "+fmtD(iso)+" (dans "+jours+" jours)"+comp+".</div>"+inp+btn+"</div>";}
+function pnoSave(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ const d=document.getElementById("pno_d_"+bid),c=document.getElementById("pno_c_"+bid),n=document.getElementById("pno_n_"+bid);
+ b.pno={date:d?String(d.value).trim():"",comp:c?String(c.value).trim():"",num:n?String(n.value).trim():""};
+ save();render();toast("Assurance PNO enregistr\u00e9e \u2713");}
+function pnoHtml(bid){const bn=DB.biens.find(x=>x.id===bid);if(!bn)return"";
+ const p=bn.pno||{};
+ const inp="<div style='margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center'><label style='margin:0;font-size:11px'>Compagnie</label><input placeholder='Compagnie' id='pno_c_"+bid+"' value='"+esc(p.comp||"")+"' style='flex:1;min-width:110px'><label style='margin:0;font-size:11px'>N\u00b0 contrat</label><input placeholder='N\u00b0 de contrat' id='pno_n_"+bid+"' value='"+esc(p.num||"")+"' style='width:130px'><label style='margin:0;font-size:11px'>Renouvellement</label><input type='date' id='pno_d_"+bid+"' value='"+String(p.date||"")+"'><button class='btn g' style='padding:4px 10px' onclick='pnoSave(\""+bid+"\")'>💾 Enregistrer</button></div>";
+ const det=(p.comp?" \u00b7 Compagnie : <b>"+esc(p.comp)+"</b>":"")+(p.num?" \u00b7 Contrat n\u00b0 <b>"+esc(p.num)+"</b>":"");
+ if(!p.date)return "<div class='card' style='background:#fef2f2'><b>🛡️ Assurance PNO bailleur : non renseign\u00e9e</b><div style='font-size:12px'>Risque de la location vide : informe ici la compagnie, le n\u00b0 de contrat et la date de renouvellement annuel pour activer le rappel automatique.</div>"+inp+"</div>";
+ const auj=new Date();const a=new Date(p.date);
+ if(a<auj)return "<div class='card' style='background:#fef2f2'><b>🛡️ Assurance PNO : p\u00e9rim\u00e9e</b><div style='font-size:12px'>\u00c9ch\u00e9ance d\u00e9pass\u00e9e depuis le "+fmtD(p.date)+det+" \u2014 le logement n\u2019est plus couvert, \u00e0 renouveler d\u2019urgence (rappel rouge \u00e0 l\u2019\u00e9ch\u00e9ancier).</div>"+inp+"</div>";
+ let nd=new Date(auj.getFullYear(),a.getMonth(),a.getDate());if(nd<auj)nd=new Date(auj.getFullYear()+1,a.getMonth(),a.getDate());
+ const jours=Math.round((nd-auj)/864e5);
+ const iso=nd.getFullYear()+"-"+String(nd.getMonth()+1).padStart(2,"0")+"-"+String(nd.getDate()).padStart(2,"0");
+ if(jours>30)return "<div class='card' style='background:#f0fdf4'><b>🛡️ Assurance PNO bailleur : \u00e0 jour</b><div style='font-size:12px'>Renouvellement le "+fmtD(iso)+" (dans "+jours+" jours)"+det+".</div>"+inp+"</div>";
+ return "<div class='card' style='background:#fffbeb'><b>🛡️ Assurance PNO \u00e0 renouveler</b><div style='font-size:12px'>Renouvellement le "+fmtD(iso)+" (dans "+jours+" jours)"+det+" \u2014 r\u00e9ception attendue de l\u2019avis d\u2019\u00e9ch\u00e9ance.</div>"+inp+"</div>";}
+function docWord(nom,corps){
+ const a=document.createElement("a");
+ a.href=URL.createObjectURL(new Blob(["\ufeff<html><head><meta charset='UTF-8'></head><body style='font-family:Calibri,Arial,sans-serif'>"+corps+"</body></html>"],{type:"application/msword"}));
+ a.download=nom.replace(/[^\w\-]+/g,"_")+".doc";a.click();}
+function docWordQuit(){
+ const q=DB.quittances[quitIdx==null?DB.quittances.length-1:quitIdx],b=DB.biens.find(x=>x.id===q.bien);
+ const ba=bailleurCfg(),baNom=ba.nom||DB.proprio||"le bailleur";
+ const nomF=(q.date||"").slice(0,7)+" - "+b.nom+" - quittance";
+ const TW='style="border:1px solid #000;padding:4px 10px"';
+ const corps=docEntete(baNom,ba,q.loc||"",b.adresse||b.nom,"","Quittance de loyer — "+q.mois)
+ +"<p>Je soussigné(e), <b>"+baNom+"</b>, propriétaire du logement situé <b>"+(b.adresse||b.nom)+"</b> ("+b.nom+"),<br>déclare avoir reçu de <b>"+(q.loc||"—")+"</b> la somme de <b>"+eur(q.montant)+"</b>"+((b.loyer||b.charges)?" ("+(b.loyer?eur(b.loyer)+" de loyer principal":"")+(b.charges?(b.loyer?" et ":"")+eur(b.charges)+" de provisions pour charges":"")+")":"")+",<br>réglée le "+new Date(q.date).toLocaleDateString("fr-FR")+" au titre du loyer et des charges du mois de "+q.mois+", et lui en donne quittance, sous réserve de tous mes droits.</p>"
+ +"<table style='border-collapse:collapse;margin:6px 0'><tr><td "+TW+">Loyer principal (HC)</td><td "+TW+">"+(b.loyer?eur(b.loyer):"—")+"</td></tr><tr><td "+TW+">Provisions pour charges</td><td "+TW+">"+(b.charges?eur(b.charges):"—")+"</td></tr><tr><td "+TW+"><b>Total réglé</b></td><td "+TW+"><b>"+eur(q.montant)+"</b></td></tr></table>"
+ +"<p style='font-size:9px'>En cas de congé ou si l'intéressé n'a pas la qualité de locataire, le présent reçu ne constitue pas une quittance de loyer, mais un simple reçu d'indemnité d'occupation (art. 21, loi n° 89-462 du 6 juillet 1989).</p>"
+ +"<p>Signature : <b>"+baNom+"</b></p>";
+ docWord(nomF,corps);}
+function docWordRecu(){const g=DB.recus[recuIdx==null?DB.recus.length-1:recuIdx],b=DB.biens.find(x=>x.id===g.bien)||{};
+ const ba=bailleurCfg(),baNom=ba.nom||DB.proprio||"le bailleur";
+ const nomF=(g.date||"").slice(0,7)+" - "+(b.nom||"")+" - recu-depot-de-garantie";
+ const TW='style="border:1px solid #000;padding:4px 10px"';
+ const corps=docEntete(baNom,ba,g.loc||"",b.adresse||b.nom,"","Reçu — dépôt de garantie")
+ +"<p>Je soussigné(e), <b>"+baNom+"</b>, propriétaire du logement situé <b>"+(b.adresse||b.nom)+"</b> ("+b.nom+"),<br>déclare avoir reçu de <b>"+(g.loc||"—")+"</b> la somme de <b>"+eur(g.montant)+"</b>, réglée le "+new Date(g.date).toLocaleDateString("fr-FR")+", au titre du <b>dépôt de garantie</b> prévu à l'article 22 de la loi n° 89-462 du 6 juillet 1989.</p>"
+ +"<table style='border-collapse:collapse;margin:6px 0'><tr><td "+TW+">Dépôt de garantie</td><td "+TW+">"+eur(g.montant)+"</td></tr><tr><td "+TW+"><b>Total perçu</b></td><td "+TW+"><b>"+eur(g.montant)+"</b></td></tr></table>"
+ +"<p>Ce dépôt sera restitué dans un délai maximal de deux mois à compter de la remise des clés concomitante à l'état des lieux de sortie, déduction faite des sommes dont le locataire serait redevable (loyers et charges impayés, réparations locatives) et sous réserve de la régularisation des charges.</p>"
+ +"<p>Signature : <b>"+baNom+"</b></p>";
+ docWord(nomF,corps);}
+function edlCorps(e){const b=DB.biens.find(x=>x.id===e.bien)||{};
+ const sor=(e.type==="sortant");
+ const H=(t)=>"<h4 style='background:#d9d9d9;padding:4px 8px;margin:14px 0 4px;text-transform:uppercase;font-size:13px'>"+t+"</h4>";
+ const TH=(t)=>"<th style='text-align:left;padding:4px 8px;font-size:12px;border:1px solid #000;background:#f1f5f9'>"+t+"</th>";
+ const TD=(v,d)=>"<td style='padding:4px 8px;font-size:12px;border:1px solid #000"+(d?";color:#dc2626;font-weight:bold":"")+"'>"+(v||"—")+"</td>";
+ const dif=(a,c)=>String(a||"")!==String(c||"");
+ const row3=(lab,a,c)=>"<tr><td style='padding:4px 8px;font-size:12px;border:1px solid #000'><b>"+lab+"</b></td>"+(sor?TD(a,dif(a,c)):"")+TD(c,sor&&dif(a,c))+"</tr>";
+ let h="<h3 style='text-align:center'>ÉTAT DES LIEUX</h3>"
+ +"<p style='text-align:center;font-size:11px'>État des lieux contradictoire à annexer au contrat de location.</p>"
+ +"<p style='text-align:center'><b>État des lieux d'entrée : "+(e.type==="entrant"?"☒":"☐")+"&nbsp;&nbsp;&nbsp;État des lieux de sortie : "+(e.type==="sortant"?"☒":"☐")+"</b></p>";
+ h+=H("Locaux");
+ h+="<p><b>Adresse des locaux :</b> "+(b.adresse||"—")+(b.statut&&b.statut!=="À définir"?" — "+esc(b.statut):"")+"</p>";
+ h+="<p><b>Le BAILLEUR (ou mandataire) :</b> "+esc(e.nomB||DB.proprio||"—")+"</p>";
+ h+="<p><b>Le(s) PRENEUR(S) :</b> "+esc(e.nomL||e.loc||"—")+"</p>";
+ h+=H("Conditions générales");
+ h+="<p style='font-size:11px'>Conformément à l'article 3 de la Loi n° 89-462 du 6 Juillet 1989, un état des lieux doit être établi contradictoirement entre les parties lors de la remise des clefs au locataire, et lors de la restitution de celles-ci. Pendant le premier mois de la période de chauffe, le locataire pourra demander que le présent état des lieux soit complété par l'état des éléments de l'installation de chauffage.</p>";
+ const pCpt=(e.pieces||[]).find(function(p){return isCompt(p)&&p.cpt&&Object.keys(p.cpt).some(function(k){return p.cpt[k];});});
+ if(pCpt){const c=pCpt.cpt||{},r=sor?(pCpt.refCpt||{}):{};
+  h+=H("Relevés des compteurs");
+  h+="<table style='border-collapse:collapse;width:100%'><tr>"+TH("Compteur")+(sor?TH("À l'entrée"):"")+TH(sor?"Au départ":"Relevé")+"</tr>";
+  h+=row3("💧 Eau — N° de série",r.eauSerie,c.eauSerie);
+  h+=row3("💧 Eau — Relevé (m³)",r.eauRel,sor?(c.eauRelS||c.eauRel):(c.eauRel||c.eauRelS));
+  h+=row3("💧 Eau — État d'usure",r.eauEtat,sor?(c.eauEtatS||c.eauEtat):(c.eauEtat||c.eauEtatS));
+  h+=row3("💧 Eau — Fonctionnement",r.eauFonct,c.eauFonct);
+  h+=row3("💧 Eau — Localisation / observations",r.eauLoc,c.eauLoc);
+  h+=row3("⚡ Élec. — Linky / PRM",r.edfRef,c.edfRef);
+  h+=row3("⚡ Élec. — Index heures pleines",r.edfHP,sor?(c.edfHPS||c.edfHP):(c.edfHP||c.edfHPS));
+  h+=row3("⚡ Élec. — Index heures creuses",r.edfHC,sor?(c.edfHCS||c.edfHC):(c.edfHC||c.edfHCS));
+  h+=row3("⚡ Élec. — État d'usure",r.edfEtat,c.edfEtat);
+  h+=row3("⚡ Élec. — Fonctionnement",r.edfFonct,c.edfFonct);
+  h+=row3("🔥 Eau chaude — Type de production",r.ballonType,c.ballonType);
+  h+=row3("🔥 Eau chaude — État d'usure",r.ballonEtat,sor?(c.ballonEtatS||c.ballonEtat):(c.ballonEtat||c.ballonEtatS));
+  h+=row3("🔥 Eau chaude — Fonctionnement / observations",r.ballonFonct,c.ballonFonct);
+  h+=row3("🔥 Eau chaude — Emplacement",r.ballonLoc,c.ballonLoc);
+  h+="</table>";
+  if((pCpt.photos||[]).length)h+="<p style='font-size:10px'><i>Photos compteurs :</i></p>"+(pCpt.photos||[]).map(function(x){return "<img src='"+x+"' style='max-width:200px'>";}).join("");
+  if(sor&&(pCpt.refPhotos||[]).length)h+="<p style='font-size:10px'><i>Photos à l'entrée :</i></p>"+(pCpt.refPhotos||[]).map(function(x){return "<img src='"+x+"' style='max-width:200px'>";}).join("");}
+ const pCle=(e.pieces||[]).find(function(p){return isCles(p)&&(p.cles||[]).length;});
+ if(pCle){const all=(sor?(pCle.refCles||[]):[]).concat(pCle.cles||[]).map(function(x){return x.type;}).filter(function(v,k,a){return a.indexOf(v)===k;});
+  h+=H("Remise des clés");
+  h+="<table style='border-collapse:collapse;width:100%'><tr>"+TH("TYPE DE CLÉ")+(sor?TH("NOMBRE À L'ENTRÉE")+TH("NOMBRE AU DÉPART"):"")+TH("NOMBRE")+TH("COMMENTAIRE")+"</tr>";
+  all.forEach(function(t){const rc=(pCle.refCles||[]).find(function(x){return x.type===t;}),c=(pCle.cles||[]).find(function(x){return x.type===t;});
+   const nb=c?(c.nb||""):"",rnb=rc?(rc.nb||""):"";
+   h+="<tr>"+TD(t)+(sor?TD(rnb,dif(rnb,nb))+TD(nb,dif(rnb,nb)):"")+TD(nb)+TD((c&&c.com)||(rc&&rc.com)||"")+"</tr>";});
+  h+="</table>";
+  if((pCle.photos||[]).length)h+="<p style='font-size:10px'><i>Photos clés :</i></p>"+(pCle.photos||[]).map(function(x){return "<img src='"+x+"' style='max-width:200px'>";}).join("");}
+ h+=H("Composition du bien");
+ h+="<p style='font-size:11px'>Pour chaque pièce et pour chaque élément d'équipement, préciser dans la case correspondante la nature, l'état d'usure et de fonctionnement. Exemple : « état neuf : EN », « bon état : BE », « état d'usage : EU », « mauvais état : ME », ou rayer la case si celle-ci est sans objet.</p>";
+ (e.pieces||[]).forEach(function(p){
+  if(isCles(p)||isCompt(p))return;
+  h+="<h4>"+esc(p.nom)+"</h4>"+edlTableHtml(p,e.type);
+  if(sor&&(p.refPhotos||[]).length)h+="<p style='font-size:10px'><i>Photos à l'entrée :</i></p>"+(p.refPhotos||[]).map(function(x){return "<img src='"+x+"' style='max-width:200px'>";}).join("");
+  if((p.photos||[]).length)h+="<p style='font-size:10px'><i>Photos "+(sor?"au départ":"")+" :</i></p>"+(p.photos||[]).map(function(x){return "<img src='"+x+"' style='max-width:200px'>";}).join("");
+  if(p.obs)h+="<p style='font-size:11px'>Observations : "+esc(p.obs)+"</p>";});
+ h+=H("Observations");
+ h+="<p style='font-size:11px'>Les cosignataires reconnaissent avoir reçu chacun un exemplaire du présent état des lieux et s'accordent pour y faire référence lors du départ du locataire. Cet état des lieux est transmis : soit par e-mail au format PDF, soit par courrier si les cosignataires en font la demande auprès de l'expert.</p>";
+ if(sor)h+="<p style='font-size:11px'>Le locataire sortant ou son représentant est informé que les dégradations ou défauts d'entretien constatés sur le présent état des lieux peuvent relever de son éventuelle responsabilité après comparaison avec l'état des lieux d'entrée. Il reconnaît que des indemnités correspondant à des dégradations ou défauts d'entretien seront imputées sur son dépôt de garantie ou payées par le locataire si le montant des dégradations constatées est supérieur au montant du dépôt de garantie.</p>";
+ h+="<p style='font-size:11px'>Le présent état des lieux établi contradictoirement entre les parties qui le reconnaissent exact, fait partie intégrante du contrat de location dont il ne peut être dissocié. Le présent état des lieux contradictoire a été dressé en deux exemplaires entre les soussignés qui le reconnaissent exact.</p>";
+ h+="<p><b>Fait à "+esc(e.lieu||((b.adresse||"—").split(",").pop()||"—"))+", le "+fmtD(e.date)+(e.heure?" à "+esc(e.heure):"")+", en 2 (deux) exemplaires.</b></p>";
+ h+="<table style='width:100%;border-collapse:collapse'><tr><td style='width:50%;vertical-align:top;border:1px solid #000;padding:6px'><b>Le(s) BAILLEUR(S)</b><br>NOM et PRÉNOM : "+esc(e.nomB||DB.proprio||"—")+"<br><small>Signature précédée de la mention « Certifié exact ».</small><br>"+(e.sig2?"<img src='"+e.sig2+"' style='max-width:200px'>":"")+"</td><td style='vertical-align:top;border:1px solid #000;padding:6px'><b>Le(s) PRENEUR(S)</b><br>NOM et PRÉNOM : "+esc(e.nomL||e.loc||"—")+"<br><small>Signature précédée de la mention « Certifié exact ».</small><br>"+(e.sig?"<img src='"+e.sig+"' style='max-width:200px'>":"")+"</td></tr></table>";
+ return {nom:"EDL_"+e.type+"_"+(b.nom||"logement")+"_"+(e.date||""),corps:h};}
+
+function docWordEDL(){const d=edlCorps(edl);docWord(d.nom,d.corps);}
+async function edlDbxUpload(e){if(!dbxTok()&&!dbxRefreshTok()){toast("\u26A0\uFE0F Dropbox non configur\u00E9 (R\u00E9glages)");return;}
+ try{const d=edlCorps(e),nom=d.nom.replace(/[^\w\-]+/g,"_")+".doc";
+  const corps="\ufeff<html><head><meta charset='UTF-8'></head><body style='font-family:Calibri,Arial,sans-serif'>"+d.corps+"</body></html>";
+  const dossier=String(dbxCfg().edlDnom||"Immo-GitHub").trim().replace(/^\/+/, "").replace(/\/+$/, "");
+  const r=await dbxReq("https://content.dropboxapi.com/2/files/upload",{method:"POST",headers:{"Content-Type":"application/octet-stream","Dropbox-API-Arg":JSON.stringify({path:"/"+dossier+"/"+nom,mode:"add",autorename:true,mute:false})},body:corps});
+  if(!r)return;
+  const t=await r.text();if(!r.ok)throw new Error("HTTP "+r.status+" \u2014 "+t.slice(0,140));
+  toast("\u2601\uFE0F EDL enregistr\u00E9 dans Dropbox/"+dossier+" \u2713");
+ }catch(e2){toast("\u26A0\uFE0F Envoi EDL Dropbox : "+e2.message);}}
+let pendingImport=null;
+function bilanHtml(db){
+ const by=db.biens||[],edlRef=by.filter(b=>b.edlRef).map(b=>b.nom+" ("+(b.edlRef.date||"sans date")+", "+(b.edlRef.sections||[]).length+" sections)");
+ return '<div class="kv"><span>Biens</span><span>'+by.length+'</span></div>'
+ +'<div class="kv"><span>Dépenses</span><span>'+(db.depenses||[]).length+'</span></div>'
+ +'<div class="kv"><span>Recettes</span><span>'+(db.recettes||[]).length+'</span></div>'
+ +'<div class="kv"><span>Quittances</span><span>'+(db.quittances||[]).length+'</span></div>'
+ +'<div class="kv"><span>Locataires</span><span>'+(db.locataires||[]).length+'</span></div>'
+ +'<div class="kv"><span>Travaux</span><span>'+(db.travaux||[]).length+'</span></div>'
+ +'<div class="kv"><span>EDL réalisés</span><span>'+(db.edls||[]).length+'</span></div>'
+ +'<div class="kv"><span>Syndics (annuaire)</span><span>'+(db.syndics||[]).length+((db.syndics||[]).length?' — '+db.syndics.map(x=>esc(x.nom)).join(', '):'')+'</span></div>'
+ +'<div class="kv"><span>Notes</span><span>'+(db.notes||[]).length+'</span></div>'
+ +'<div class="kv"><span>Déroulés EDL de référence</span><span>'+edlRef.length+" / "+by.length+'</span></div>'
+ +(edlRef.length?'<div style="font-size:11px;color:var(--gris);margin:4px 0">'+edlRef.map(x=>"📖 "+esc(x)).join("<br>")+'</div>':"")
+ +'<div class="kv"><span>Taille du JSON</span><span>'+(Math.round(JSON.stringify(db).length/102.4)/10)+' Ko</span></div>';}
+function exporter(){openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">📤 Export de la base</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div><div style="font-size:12px;color:var(--gris);margin:6px 0">Contenu qui sera exporté :</div>'+bilanHtml(DB)+'<button class="btn g grand" onclick="doExport()">💾 Télécharger le fichier JSON</button>');}
+function doExport(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(DB,null,1)],{type:"application/json"}));a.download="base-gestion-immo.json";a.click();toast("Fichier téléchargé ✓");closeModal();}
+function importer(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=e=>{let j;try{j=JSON.parse(e.target.result);}catch(x){toast("Fichier invalide : JSON illisible");return;}
+ if(!j||!Array.isArray(j.biens)||!Array.isArray(j.depenses)){toast("Structure inattendue : pas une base de l\'appli");return;}
+ pendingImport=j;
+ openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">📥 Aperçu avant import</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div><div style="font-size:12px;color:var(--gris);margin:6px 0">Contenu du fichier '+esc(f.name)+' ('+Math.round(f.size/1024)+' Ko) :</div>'+bilanHtml(j)+'<div style="background:#fffbeb;border-radius:10px;padding:10px;font-size:12px;margin:8px 0">Choisissez : « Remplacer » écrase toute la base actuelle (y compris l\'exemple fictif) ; « Fusionner » ajoute les données du fichier à la base existante, sans doublons.</div><button class="btn g grand" onclick="doImportMode(false)">✅ Remplacer la base (supprime l\'exemple fictif)</button>\n<button class="btn grand" onclick="doImportMode(true)">🔀 Fusionner (ajouter aux données existantes)</button>');};r.readAsText(f);}
+function doImportMode(fusion){const j=pendingImport;if(!j)return;
+ if(fusion){
+  const key=x=>JSON.stringify([x.bien,x.date,x.montant,x.rubrique,x.fournisseur,x.titre,x.num]);
+  const have=new Set(DB.depenses.map(key));(j.depenses||[]).forEach(x=>{if(!have.has(key(x)))DB.depenses.push(x);});
+  const haveR=new Set(DB.recettes.map(key));(j.recettes||[]).forEach(x=>{if(!haveR.has(key(x)))DB.recettes.push(x);});
+  const haveQ=new Set(DB.quittances.map(key));(j.quittances||[]).forEach(x=>{if(!haveQ.has(key(x)))DB.quittances.push(x);});
+  const haveL=new Set(DB.locataires.map(x=>x.id));(j.locataires||[]).forEach(x=>{if(!x.id||!haveL.has(x.id))DB.locataires.push(x);});
+  const haveB=new Set(DB.biens.map(x=>x.id));(j.biens||[]).forEach(x=>{if(!haveB.has(x.id))DB.biens.push(x);});
+  const haveT=new Set(DB.travaux.map(key));(j.travaux||[]).forEach(x=>{if(!haveT.has(key(x)))DB.travaux.push(x);});
+  const haveE=new Set(DB.edls.map(x=>JSON.stringify(x)));(j.edls||[]).forEach(x=>{if(!haveE.has(JSON.stringify(x)))DB.edls.push(x);});
+  if(!DB.notes)DB.notes=[];(j.notes||[]).forEach(x=>{if(!DB.notes.some(n=>JSON.stringify(n)===JSON.stringify(x)))DB.notes.push(x);});
+  if(!DB.modeles)DB.modeles=[];(j.modeles||[]).forEach(x=>{if(!DB.modeles.some(mo=>mo.id===x.id))DB.modeles.push(x);});
+  if(!DB.releves)DB.releves=[];(j.releves||[]).forEach(x=>{if(!DB.releves.some(rl=>rl.bien===x.bien&&rl.compteur===x.compteur&&rl.date===x.date))DB.releves.push(x);});
+  if(!DB.actions)DB.actions=[];(j.actions||[]).forEach(x=>{if(!DB.actions.some(ac=>ac.bien===x.bien&&(ac.num===x.num||ac.libelle===x.libelle)))DB.actions.push(x);});if(!DB.demandes)DB.demandes=[];(j.demandes||[]).forEach(x=>{if(!DB.demandes.some(d2=>d2.bien===x.bien&&d2.sujet===x.sujet&&d2.date===x.date))DB.demandes.push(x);});if(!DB.appels)DB.appels=[];if(!DB.syndics)DB.syndics=SYNDICS_SEED.map(x=>({...x,contacts:(x.contacts||[]).map(c=>({...c}))}));(j.syndics||[]).forEach(x=>{if(!DB.syndics.some(y=>y.nom===x.nom))DB.syndics.push(x);});(j.appels||[]).forEach(x=>{if(!DB.appels.some(y=>(y.biens||[]).join("|")===(x.biens||[]).join("|")&&y.titre===x.titre&&String(y.limite||"")===String(x.limite||"")))DB.appels.push(x);});
+  toast("Fusion effectuée ✓ (données ajoutées sans doublons)");
+ }else{DB=j;if(!DB.edls)DB.edls=[];if(!DB.locataires)DB.locataires=[];if(!DB.modeles)DB.modeles=[];if(!DB.releves)DB.releves=[];if(!DB.actions)DB.actions=[];if(!DB.demandes)DB.demandes=[];if(!DB.appels)DB.appels=[];if(!DB.syndics)DB.syndics=SYNDICS_SEED.map(x=>({...x,contacts:(x.contacts||[]).map(c=>({...c}))}));toast("Base remplacée ✓ (exemple fictif supprimé)");}
+ pendingImport=null;save();closeModal();view="accueil";render();}
+
+function demoData(){
+ const dep=[["d1","2026-01-05","CIC Banque","Intérêts d’emprunt",210],["d1","2026-02-05","CIC Banque","Intérêts d’emprunt",210],["d1","2026-03-05","CIC Banque","Intérêts d’emprunt",210],["d1","2026-01-31","Syndic Fictif","Syndic : provisions et appels de fonds",150],["d1","2026-04-30","Syndic Fictif","Syndic : provisions et appels de fonds",150],["d1","2026-02-10","Assurance Exemple","Assurances",18],["d1","2026-08-10","Assurance Exemple","Assurances",18],["d1","2026-05-22","Mr Bricolage","Entretien réparations et améliorations",45],["d1","2026-10-20","Impôts","Taxes et impôts",320],["d2","2026-01-05","CIC Banque","Intérêts d’emprunt",95],["d2","2026-07-05","CIC Banque","Intérêts d’emprunt",95],["d2","2026-03-14","Brico Dépôt","Entretien réparations et améliorations",60],["d2","2026-06-10","Assurance Exemple","Assurances",14],["d2","2026-09-08","Free","Charges non récupérées",20],["d3","2026-11-02","Leroy Merlin","Entretien réparations et améliorations",80],["d3","2026-03-01","Assurance Exemple","Assurances",22]]
+  .map(x=>({bien:x[0],date:x[1],fournisseur:x[2],rubrique:x[3],montant:x[4],annee:+x[1].slice(0,4)}));
+ const recMois=[["d1","MARTIN Léa",555,["2026-03-05","mars 2026"],["2026-04-05","avril 2026"],["2026-05-05","mai 2026"],["2026-06-05","juin 2026"],["2026-07-05","juillet 2026"],["2026-08-05","août 2026"],["2026-09-05","septembre 2026"],["2026-10-05","octobre 2026"],["2026-11-05","novembre 2026"],["2026-12-05","décembre 2026"]],["d2","DUPUIS Hugo",435,["2026-06-15","juin 2026"],["2026-07-15","juillet 2026"],["2026-08-15","août 2026"],["2026-09-15","septembre 2026"],["2026-10-15","octobre 2026"],["2026-11-15","novembre 2026"]]];
+ const recettes=[],quittances=[];let num=1;
+ recMois.forEach(b=>b.slice(3).forEach(mo=>{recettes.push({bien:b[0],loc:b[1],montant:b[2],date:mo[0],annee:+mo[0].slice(0,4),mois:mo[1]});quittances.push({num:num++,bien:b[0],loc:b[1],mois:mo[1],montant:b[2],date:mo[0]});}));
+ recettes.push({bien:"d2",loc:"DUPUIS Hugo",montant:410,date:"2025-06-15",annee:2025,rub:"Dépôt de garantie (encaissement)"});
+ recettes.push({bien:"d1",loc:"MARTIN Léa",montant:380,date:"2026-09-20",annee:2026,rub:"Indemnité assurance"});
+ return {version:VERSION,users:[{nom:"Démonstration",pin:"1234",appareil:"—"}],
+  biens:[{id:"d1",nom:"T2 Lilas — 12 rue des Lilas, Toulon",statut:"Loué",loyer:520,charges:35,bail:"2024-03-01",loc:"MARTIN Léa",regime:"nu",adresse:"12 rue des Lilas, Toulon",syndic:{nom:"Syndic Fictif",contact:"Mme Exemple",tel:"04 94 11 22 33",mail:"syndic@example.fr",adresse:"Toulon"},edlRef:{date:"01/03/2024",sections:[{nom:"SÉJOUR",lignes:["Volets bois BE","Peinture EN","Placard avec tringle"]},{nom:"SALLE D’EAU",lignes:["Joints refaits 01/2024","Miroir EN"]},{nom:"CUISINE",lignes:["Plaque 4 feux EN","Hotte à dépoussiérer"]}]},diagnostics:[{type:"DPE",numero:"DPE-2024-118",date:"2024-02-20",validite:"2028-02-20",resultat:"D — 421 kWh/m².an",diagnostiqueur:"Diag Exemple Sud"},{type:"Installation intérieure électricité",numero:"ELE-2021-77",date:"2021-05-12",validite:"2021-05-12",resultat:"Non conforme (2 anomalies de niveau 2)",diagnostiqueur:"Diag Exemple Sud",note:"À refaire avant toute nouvelle location"},{type:"Plomb (CREP)",numero:"CREP-2024-06",date:"2024-02-20",validite:"à confirmer",resultat:"Absence de plomb détectée",note:"Conformité à confirmer auprès du diagnostiqueur"}]},
+   {id:"d2",nom:"Studio Verger — 5 impasse du Verger",statut:"Loué",loyer:410,charges:25,bail:"2025-06-15",loc:"DUPUIS Hugo",regime:"meuble",adresse:"5 impasse du Verger, Toulon",diagnostics:[{type:"DPE",numero:"DPE-2025-203",date:"2025-04-02",validite:"2029-04-02",resultat:"C — 148 kWh/m².an",diagnostiqueur:"Diag Exemple Sud"},{type:"État des risques naturels (ERNMT)",date:"2025-04-02",validite:"2027-04-02",resultat:"Néant sur la commune fictive"}]},
+   {id:"d3",nom:"Local Atelier — 3 rue des Artisans",statut:"À louer",loyer:0,charges:0,regime:"nu",adresse:"3 rue des Artisans, Toulon",diagnostics:[{type:"Amiante (DTA)",date:"2019-08-30",validite:"à confirmer",resultat:"Néant",note:"DTA à actualiser avant mise en location"}]}],
+  locataires:[{id:"dl1",nom:"MARTIN Léa",bienId:"d1",statut:"en place",tel:"06 12 34 56 78",mail:"lea.martin@example.fr",naissance:"1992-05-14",entree:"2024-03-01",garant:"—",assur:"2027-01-10",notes:"Locataire fictif de démonstration."},
+   {id:"dl2",nom:"DUPUIS Hugo",bienId:"d2",statut:"en place",tel:"06 98 76 54 32",mail:"hugo.dupuis@example.fr",naissance:"1988-11-02",entree:"2025-06-15",garant:"—",assur:"2026-12-25",notes:"Locataire fictif de démonstration."}],
+  depenses:dep,recettes:recettes,quittances:quittances,
+  travaux:[{titre:"Remplacement chauffe-eau",bien:"d1",etat:"realise",date:"2026-07-02"},{titre:"Peinture cage escalier",bien:"d3",etat:"planifie",date:"2026-12-20"},{titre:"Remise aux normes électricité (diagnostic périmé)",bien:"d1",etat:"planifie",date:"2027-01-15"}],
+  releves:[{bien:"d1",compteur:"Eau froide",date:"2026-06-30",indice:1234},{bien:"d1",compteur:"Eau froide",date:"2026-12-01",indice:1281},{bien:"d2",compteur:"Électricité",date:"2026-06-30",indice:4502},{bien:"d2",compteur:"Électricité",date:"2026-12-01",indice:4712}],edls:[],notes:[],locations:[],modeles:[]};}
+function loadDemo(){if(!confirm("Charger la base de démonstration fictive ?\n\n⚠️ La base actuelle sera REMPLACÉE. Exportez-la avant si nécessaire (Réglages → Export JSON)."))return;
+ DB=demoData();save();user=null;pin="";view="accueil";render();toast("Base de démonstration chargée — code PIN : 1234");}
+function pinScreen(){
+ return `<div class="pin"><b style="font-size:20px">🔐 Gestion Immo</b><div style="font-size:12px;color:var(--gris)">Entrez votre code à 4 chiffres</div>
+ <div class="dots">${"●".repeat(pin.length)}${"○".repeat(4-pin.length)}</div>
+ <div class="pgrid">${[1,2,3,4,5,6,7,8,9].map(n=>`<button onclick="pinTap(${n})">${n}</button>`).join("")}
+ <button onclick="pin='';render()">C</button><button onclick="pinTap(0)">0</button><button class="ok" onclick="pinVal()">✓</button></div>
+ <button class="btn" style="margin-top:10px;width:100%" onclick="loadDemo()">🎬 Essayer la base de démonstration (fictive)</button></div>`;}
+function pinTap(n){if(pin.length<4){pin+=n;render();}}
+function pinVal(){const u=DB.users.find(x=>x.pin===pin);if(u){user=u;pin="";view="accueil";render();}else{pin="";toast("Code incorrect");render();}}
+
+function go(v){view=v;render();}
+function render(){
+ let h=`<header><b style="cursor:pointer" onclick="go('accueil')">🏠 Gestion Immo</b><span class="who">${user?`<span style="margin-right:12px" onclick="user=null;pin='';render()">👤 ${user.nom} · verrouiller 🔒</span>`:""}<span title="Réglages" style="font-size:15px" onclick="vueAdmin()">⚙️</span></span></header><main>`;
+ if(!user)h+=pinScreen();
+ else if(view==="accueil")h+=accueil();
+ else if(view==="bien")h+=ficheBien();
+ else if(view==="dep")h+=formDepHtml();
+ else if(view==="rec")h+=formRecHtml();
+ else if(view==="quit")h+=quittance();
+ else if(view==="recu")h+=recuHtml();
+ else if(view==="trv")h+=trvHtml();
+ else if(view==="edl")h+=edlHtml();
+ else if(view==="edldoc")h+=edlDocHtml();
+ else if(view==="edlliste")h+=edlListeHtml();
+ else if(view==="edlvoir")h+=edlVoirHtml();
+ else if(view==="edlref")h+=edlRefHtml();
+ else if(view==="edlrefedit")h+=edlRefEditHtml();
+ else if(view==="appf")h+=appFHtml();
+ else if(view==="admin")h+='<div style="text-align:right;font-size:11px;color:var(--gris);margin:2px 0 6px">Version '+VERSION+' · <a href="https://etiennetr-cyber.github.io/gestion-immo/" onclick="location.reload(true);return false" style="color:inherit">recharger</a></div>'+adminHtml();
+ if(view==="edl"){["sc","sc2"].forEach(function(cid){const c=document.getElementById(cid);if(c&&c.__dirty){window.__sigKeep=window.__sigKeep||{};window.__sigKeep[cid]=c.toDataURL("image/png");}});}
+ h+=`</main>`;$().innerHTML=h;
+ if(view==="edl"&&document.getElementById("sc"))initSig();}
+</script>
+</body>
+</html>
