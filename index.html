@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.15.1";
+const VERSION="0.15.2";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -795,7 +795,7 @@ function appHtml(bid){const as=(DB.appels||[]).filter(a=>(a.biens||[]).indexOf(b
  const auj=new Date().toISOString().slice(0,10);
  h+=as.map(a=>{const ai=DB.appels.indexOf(a);
   const st=a.paye?"✅ Payé le "+fmtD(a.datePaye):(a.limite&&auj>addJ(a.limite,7)?"🔴 <b>À PAYER</b> — limite le "+fmtD(a.limite):a.limite?"Limite le "+fmtD(a.limite):"⏳ À payer (pas de date limite)");
-  return "<div class='kv'><span><b>"+esc(a.titre||"Appel de fonds")+"</b> · "+eur(a.montant||0)+"<br><small style='font-weight:400;color:var(--gris)'>"+st+" · "+(a.biens||[]).length+" lot(s)"+(a.notes?" · "+esc(a.notes):"")+"</small></span><span>"+(a.paye?"":"<button class='btn' style='padding:2px 8px' onclick='appelPaye("+ai+")'>✅ Payé</button> ")+"<button class='btn' style='padding:2px 8px' onclick='appelModal("+ai+",\""+bid+"\")'>✎</button></span></div>";}).join("");
+  return "<div class='kv'><span><b>"+esc(a.titre||"Appel de fonds")+"</b> · "+eur(a.montant||0)+"<br><small style='font-weight:400;color:var(--gris)'>"+st+" · "+(a.biens||[]).length+" lot(s)"+(a.notes?" · "+esc(a.notes):"")+"</small></span><span>"+(a.paye?"":"<button class='btn' style='padding:2px 8px' onclick='appelPaye("+ai+")'>✅ Payé</button> "+"<button class='btn' style='padding:2px 8px' onclick='agAppel("+ai+")'>📅</button> ")+"<button class='btn' style='padding:2px 8px' onclick='appelModal("+ai+",\""+bid+"\")'>✎</button></span></div>";}).join("");
  h+="<button class='btn g grand' onclick='appelModal(-1,\""+bid+"\")'>＋ Enregistrer un appel de fonds</button></div>";
  return h;}
 function addJ(iso,j){const d=new Date(iso);d.setDate(d.getDate()+j);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
@@ -805,7 +805,7 @@ function appFHtml(){const as=(DB.appels||[]);const unpaid=as.filter(a=>!a.paye).
  h+="<div class='card' style='font-size:12px;color:var(--gris)'>Tous les appels reçus des syndics, tous logements. Dès qu'un appel est marqué ✅ Payé, la dépense syndic est créée automatiquement dans la rubrique de CHAQUE logement concerné (parts égales, rubrique 229/230). "+(unpaid?"<b style='color:#b91c1c'>"+unpaid+" appel(s) à payer</b>":"Aucun appel en attente ✓")+"</div>";
  h+="<div class='card'>"+(as.length?as.map(function(a,ai){const bn=(a.biens||[]).map(function(bid){const b=DB.biens.find(x=>x.id===bid);return b?b.nom:bid;}).join(" · ");
   const st=a.paye?"✅ Payé le "+fmtD(a.datePaye)+(a.dep?" — dépense(s) créée(s) dans les lots":""):(a.limite?"⏳ À payer avant le "+fmtD(a.limite):"⏳ À payer");
-  return "<div class='kv'><span><b>"+esc(a.titre||"Appel")+"</b> · "+eur(a.montant||0)+"<br><small style='font-weight:400;color:var(--gris)'>"+esc(bn)+" · "+st+(a.notes?" · "+esc(a.notes):"")+"</small></span><span>"+(a.paye?"":"<button class='btn' style='padding:2px 8px' onclick='appelPaye("+ai+")'>✅ Payé</button> ")+"<button class='btn' style='padding:2px 8px' onclick='appelModal("+ai+",\""+((a.biens||[])[0]||"")+"\")'>✎</button></span></div>";}).join(""):"<div style='font-size:12px;color:var(--gris)'>Aucun appel de fonds enregistré.</div>");
+  return "<div class='kv'><span><b>"+esc(a.titre||"Appel")+"</b> · "+eur(a.montant||0)+"<br><small style='font-weight:400;color:var(--gris)'>"+esc(bn)+" · "+st+(a.notes?" · "+esc(a.notes):"")+"</small></span><span>"+(a.paye?"":"<button class='btn' style='padding:2px 8px' onclick='appelPaye("+ai+")'>✅ Payé</button> "+"<button class='btn' style='padding:2px 8px' onclick='agAppel("+ai+")'>📅</button> ")+"<button class='btn' style='padding:2px 8px' onclick='appelModal("+ai+",\""+((a.biens||[])[0]||"")+"\")'>✎</button></span></div>";}).join(""):"<div style='font-size:12px;color:var(--gris)'>Aucun appel de fonds enregistré.</div>");
  h+="<button class='btn g grand' onclick='appelModal(-1,\"\")'>＋ Enregistrer un appel de fonds</button></div>";
  return h;}
 function appelModal(i,bid){if(!DB.appels)DB.appels=[];const a=(i>=0)?DB.appels[i]:null;const pre=a?(a.biens||[]):[bid];
@@ -989,6 +989,7 @@ async function ajtUpload(nom,contenu){const r=await ajtApi("https://content.drop
  if(!r.ok){toast("❌ Envoi agenda TJT refusé ("+r.status+")");return false}return true}
 function agTrv(i){const t=DB.travaux[i];if(!t)return;const b=DB.biens.find(x=>x.id===t.bien);agCal("🔧 "+t.titre,t.date,"Travail "+(t.etat==="planifie"?"planifié":"réalisé")+" — "+(b?b.nom:""),"");}
 function agEch(i){const l=echeances();const e=l[i];if(e)agCal(e.t,e.d,e.t,"");}
+function agAppel(i){const a=DB.appels[i];if(!a)return;if(!a.limite){toast("Ajoute d\u2019abord une date limite \u00E0 cet appel de fonds (\u270E)");return;}const b=DB.biens.find(x=>x.id===(a.biens||[])[0]);agCal("🏢 "+(a.titre||"Appel de fonds")+" \u2014 "+eur(a.montant||0),a.limite,"Charges syndic \u00E0 payer avant le "+fmtD(a.limite)+(b?" \u2014 "+b.nom:"")+(a.notes?" \u00B7 "+a.notes:""),"");}
 function trvHtml(){return `<button class="ret" onclick="go('accueil')">←</button>
  <div class="card"><b>Travaux</b>
  <label>Logement</label><select id="rb3" onchange="formTrv.bien=this.value;render()"><option value="">Tous les logements</option>${DB.biens.map(b=>`<option value="${b.id}" ${formTrv.bien===b.id?"selected":""}>${b.nom}</option>`).join("")}</select>
@@ -1472,7 +1473,7 @@ function adminHtml(){
  <button class="btn" onclick="dbxPull()">⬇️ Récupérer la base</button>
  <div style="font-size:11px;color:var(--gris);margin-top:4px">${localStorage.getItem("dbx_last")?"Dernière synchro : "+new Date(localStorage.getItem("dbx_last")).toLocaleString("fr-FR"):"Jamais synchronisé"}</div></div>
  <div class="card"><b>🔗 Agenda TJT (agenda familial)</b>
- <div style="font-size:11px;color:var(--gris)">Le bouton 📅 envoie le rendez-vous dans l’agenda familial « RDV immo » via Dropbox — visible après une synchro de l’agenda. Prérequis (une seule fois) : sur la page de l’appli Dropbox « Agenda TJT » (dropbox.com/developers/apps), ajoutez l’adresse <b>https://etiennetr-cyber.github.io/gestion-immo/</b> dans les Redirect URIs.</div>
+ <div style="font-size:11px;color:var(--gris)">Le bouton 📅 envoie l’élément dans l’agenda familial « RDV immo » via Dropbox — visible après une synchro de l’agenda. Où le trouver : chaque ligne de l’échéancier de l’accueil, les travaux planifiés, et chaque appel de fonds à payer (vues Appels de fonds). Prérequis (une seule fois) : sur la page de l’appli Dropbox « Agenda TJT » (dropbox.com/developers/apps), ajoutez l’adresse <b>https://etiennetr-cyber.github.io/gestion-immo/</b> dans les Redirect URIs.</div>
  <label>Clé de l’application Dropbox « Agenda TJT » (App key)</label><input id="ajt_ck" value="${esc(ajtKey())}" onchange="localStorage.setItem('ajtImmoKey',this.value.trim());render()">
  <label>Dossier Dropbox de l’agenda</label><input id="ajt_dos" value="${esc(ajtDossier())}" onchange="localStorage.setItem('ajtImmoDossier',this.value.trim());save()">
  <button class="btn g grand" onclick="ajtConnect()">🔐 Se connecter à l’agenda (renouvellement automatique)</button>
@@ -1840,4 +1841,3 @@ function render(){
  if(view==="edl"&&document.getElementById("sc"))initSig();}
 </script>
 </body>
-</html>
