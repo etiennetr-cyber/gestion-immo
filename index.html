@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.15.5";
+const VERSION="0.17.0";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -238,6 +238,7 @@ function accueil(){
   <button class="pastille" style="background:var(--vert)" onclick="vueRec()"><span class="ico">➕</span>Recette</button>
   <button class="pastille" style="background:var(--orange)" onclick="vueTrv()"><span class="ico">🔧</span>Travaux</button>
   <button class="pastille" style="background:#0d9488" onclick="vueAppF()"><span class="ico">🏢</span>Appels fonds${naf?`<small>${naf} à payer</small>`:""}</button>
+  <button class="pastille" style="background:#7c3aed" onclick="vueImpots()"><span class="ico">🏛️</span>Impôts<small>déclaration ${anneeImpots}</small></button>
   <button class="pastille" style="background:#334155" onclick="vueAdmin()"><span class="ico">⚙️</span>Réglages</button></div>
   <div class="card" style="margin-top:12px;font-size:11px;color:var(--gris)">Base : ${DB.recettes.length} loyers · ${DB.depenses.length} dépenses · ${DB.locations.length} baux · 💾 locale (navigateur) · ${DB.edls.length} EDL. Base alimentable en permanence.</div>`;
  if(DESK()){const Y=new Date().getFullYear();
@@ -1338,6 +1339,7 @@ function docWordEDLVoir(){const e=edlFull||DB.edls[edlVoir];if(!e)return;const d
 
 let anneeImpots=new Date().getFullYear();
 let impDecl="perso";
+let impSel="tous";
 let echOpen=false;
 let DIAGOPEN={},ECHOPEN={};
 let echHor=15;
@@ -1441,6 +1443,55 @@ function impSousBloc(titre,aide,bImp,f20){
  +'</div>';
 }
 
+function vueImpots(){view="impots";render();}
+function impAdrGroupes(){const groups={};const ord=[];
+ DB.biens.forEach(b=>{const k=(b.adresse||"").trim()||("\u00a7"+b.nom);if(!groups[k])ord.push(k);(groups[k]=groups[k]||[]).push(b);});
+ return ord.map(k=>({key:(k.indexOf("\u00a7")===0?"nom:":"adr:")+k.replace(/^\u00a7/,""),adr:k.replace(/^\u00a7/,""),biens:groups[k]}));}
+function impotsHtml(){
+ const AN=d=>d.annee||+(d.date||"0").slice(0,4);
+ const Y=anneeImpots;
+ const grp=impAdrGroupes();
+ const sel=grp.find(g=>g.key===impSel);
+ const bSel=sel?sel.biens:DB.biens.slice();
+ const dd='<select style="width:auto;max-width:100%;font-size:12px" onchange="impSel=this.value;render()">'
+  +'<option value="tous"'+(impSel==="tous"?" selected":"")+'>🏛️ Tous les logements ('+DB.biens.length+')</option>'
+  +grp.map(g=>'<option value="'+esc(g.key)+'"'+(impSel===g.key?" selected":"")+'>'+esc((g.adr||"—")+" · "+g.biens.map(b=>b.nom).join(" + "))+'</option>').join("")+'</select>';
+ const regimes=[];bSel.forEach(b=>{const r=regimeOf(b);if(regimes.indexOf(r)<0)regimes.push(r);});
+ const recs=DB.recettes.filter(x=>bSel.some(b=>b.id===x.bien)&&AN(x)===Y).sort((a,b)=>a.date<b.date?-1:1);
+ const deps=DB.depenses.filter(d=>bSel.some(b=>b.id===d.bien)&&AN(d)===Y).sort((a,b)=>a.date<b.date?-1:1);
+ const recT=recs.reduce((s,x)=>s+x.montant,0),depT=deps.reduce((s,d)=>s+d.montant,0);
+ const rOrder=RUBRIQUES.slice();
+ deps.forEach(d=>{const r=rubOf(d.rubrique)||"Divers · À ventiler";if(rOrder.indexOf(r)<0)rOrder.push(r);});
+ const rubOfD=d=>d.rubrique?rubOf(d.rubrique):"Divers · À ventiler";
+ const lignes=r=>deps.filter(d=>rubOfD(d)===r);
+ const bn=id=>{const b=DB.biens.find(x=>x.id===id);return b?b.nom:"—";};
+ const l223c=deps.filter(d=>rubOfD(d).indexOf("223")===0&&assCredit(d));
+ let h='<button class="ret" onclick="go(\'accueil\')">←</button>'
+ +'<div class="card"><b>🏛️ Déclaration impôts '+Y+'</b>'
+ +'<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0">'
+ +'<button class="btn" onclick="anneeImpots--;render()">◀</button><b style="font-size:16px">'+Y+'</b><button class="btn" onclick="anneeImpots++;render()">▶</button>'
+ +dd+'</div>'
+ +'<div style="font-size:11px;color:var(--gris)">Sélection : '+(sel?esc(sel.adr)+" — "+sel.biens.map(b=>esc(b.nom)).join(", "):"tous les logements")
+ +' · Régime'+(regimes.length>1?"s":"")+' : '+regimes.map(r=>esc((REGIMES.find(g=>g[0]===r)||[])[1]||r)).join(" · ")+'</div>'
+ +'<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:6px"><span>Encaissé <b style="color:#059669">'+eur(recT)+'</b></span><span>Dépenses <b style="color:#b91c1c">'+eur(depT)+'</b></span><span>Résultat <b style="color:'+(recT-depT>=0?"#059669":"#b91c1c")+'">'+eur(recT-depT)+'</b></span><span style="color:var(--gris)">'+recs.length+' recette(s) · '+deps.length+' dépense(s)</span></div>'
+ +(l223c.length?'<button class="btn" style="margin-top:8px" onclick="impFixCredit()">🔧 Corriger : déplacer '+l223c.length+' assurance(s) crédit ('+eur(l223c.reduce((s,d)=>s+d.montant,0))+') de la ligne 223 vers la ligne 250</button>':'')
+ +'</div>';
+ if(!recs.length&&!deps.length)h+='<div class="card" style="background:#fffbeb">Aucune écriture pour '+Y+' sur cette sélection.</div>';
+ if(recs.length){h+='<details class="card" open style="background:#f0fdf4"><summary style="cursor:pointer;font-weight:700">💰 Loyers et recettes encaissés — '+eur(recT)+' ('+recs.length+')</summary>'
+  +'<table style="font-size:11px">'+recs.map(x=>'<tr><td style="white-space:nowrap;padding:1px 8px 1px 0">'+fmtD(x.date)+'</td><td style="padding:1px 8px 1px 0">'+esc(bn(x.bien))+'</td><td style="padding:1px 8px 1px 0">'+esc(String(x.loc||x.rub||"Loyer"))+'</td><td style="text-align:right"><b>'+eur(x.montant)+'</b></td></tr>').join("")+'</table></details>';}
+ rOrder.forEach(r=>{const ls=lignes(r);if(!ls.length)return;
+  const tot=ls.reduce((s,d)=>s+d.montant,0);
+  const isVent=r==="Divers · À ventiler",isHors=r.indexOf("Hors 2044")===0;
+  const col=isVent?"#fffbeb":(isHors?"#f8fafc":"#fff");
+  let rep="";
+  if(bSel.length>1){const sub={};ls.forEach(d=>{sub[d.bien]=(sub[d.bien]||0)+d.montant});
+   rep='<div style="font-size:10px;color:var(--gris);margin-top:4px">Répartition : '+Object.keys(sub).map(k=>esc(bn(k))+" "+eur(sub[k])).join(" · ")+'</div>';}
+  h+='<details class="card" open style="background:'+col+'"><summary style="cursor:pointer;font-weight:700">'+esc(r)+' — <b>'+eur(tot)+'</b> <span style="font-weight:400;font-size:11px;color:var(--gris)">('+ls.length+' écriture'+(ls.length>1?"s":"")+')</span></summary>'
+  +'<div style="font-size:11px;color:var(--gris);margin:4px 0">'+esc(RUBLEGAL[r]||(isVent?"Lignes non ventilées : à répartir avant la déclaration":"rubrique libre"))+'</div>'
+  +'<table style="font-size:11px">'+ls.map(d=>{const ac=assCredit(d)&&r.indexOf("223")===0;
+   return '<tr'+(ac?' style="color:#c2410c"':'')+'><td style="white-space:nowrap;padding:1px 8px 1px 0">'+fmtD(d.date)+'</td><td style="padding:1px 8px 1px 0">'+esc(bn(d.bien))+'</td><td style="padding:1px 8px 1px 0">'+esc(String(d.fournisseur||"")+(d.desc?" · "+d.desc:""))+(ac?' <span style="font-size:10px">⚠ assurance crédit → à déclarer en 250</span>':'')+'</td><td style="text-align:right"><b>'+eur(d.montant)+'</b></td></tr>';}).join("")+'</table>'
+  +rep+'</details>';});
+ return h;}
 function adminHtml(){
  const AN=d=>d.annee||+(d.date||"0").slice(0,4);
  const rbs=[...new Set(DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique).map(d=>rubOf(d.rubrique)))].sort();
@@ -1456,6 +1507,7 @@ function adminHtml(){
  <select style="width:auto;margin:6px 0" onchange="impDecl=this.value;render()"><option value="perso" ${impDecl==="perso"?"selected":""}>🏠 Perso — 2044 (nus) + 2031 (meublés)</option><option value="sci" ${impDecl==="sci"?"selected":""}>🏢 SCI — 2072</option></select>
  <div style="font-size:11px;color:var(--gris);margin:2px 0 6px">${impDecl==="sci"?"Biens en SCI : liasse 2072-S / 2072-SD (résultat fiscal), à reporter sur la 2065 — les dépenses suivent la comptabilité de la société.":"Déclarations personnelles groupées : locations nues au réel (2044) et locations meublées LMNP (liasse 2031 + report 2042-C-PRO, ou micro-BIC si recettes ≤ 77 000 €). Chaque logement suit son régime fiscal."}</div>
  <div style="display:flex;gap:10px;align-items:center;margin:8px 0"><button class="btn" onclick="anneeImpots--;render()">◀</button><b>${anneeImpots}</b><button class="btn" onclick="anneeImpots++;render()">▶</button><span style="font-size:11px;color:var(--gris)">Totaux par appartement × rubrique, prêts à saisir</span></div>
+ <button class="btn g" onclick="vueImpots()">🏛️ Ouvrir la vue « Déclaration impôts » (détail des écritures par rubrique, par adresse)</button>
  ${impDecl==="sci"
   ?impSousBloc("🏢 2072 — SCI · résultat fiscal"+(anneeImpots?" "+anneeImpots:""),"Liasse 2072-S / 2072-SD, à reporter sur la 2065. Répartition possible par lot si la SCI déclare lot par lot.",DB.biens.filter(b=>regimeOf(b)==="sci"))
   :impSousBloc("📍 2044 — Revenus fonciers · locations nues"+(anneeImpots?" "+anneeImpots:""),"Régime réel : loyers et charges déductibles ligne par ligne (2044).",DB.biens.filter(b=>regimeOf(b)==="nu"),true)
@@ -1916,6 +1968,7 @@ function render(){
  else if(view==="edlref")h+=edlRefHtml();
  else if(view==="edlrefedit")h+=edlRefEditHtml();
  else if(view==="appf")h+=appFHtml();
+ else if(view==="impots")h+=impotsHtml();
  else if(view==="admin")h+='<div style="text-align:right;font-size:11px;color:var(--gris);margin:2px 0 6px">Version '+VERSION+' · <a href="https://etiennetr-cyber.github.io/gestion-immo/" onclick="location.reload(true);return false" style="color:inherit">recharger</a></div>'+adminHtml();
  if(view==="edl"){["sc","sc2"].forEach(function(cid){const c=document.getElementById(cid);if(c&&c.__dirty){window.__sigKeep=window.__sigKeep||{};window.__sigKeep[cid]=c.toDataURL("image/png");}});}
  h+=`</main>`;$().innerHTML=h;
