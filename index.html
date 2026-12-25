@@ -423,7 +423,8 @@ function ficheBien(){
   <div class="kv"><span>Gestionnaire</span><span style="font-weight:400">${g.gest}</span></div>
   <div class="kv"><span>Honoraires</span><span style="font-weight:400;font-size:11px">${g.honoraire}</span></div>
   <a class="btn g" href="tel:${g.tel.replace(/\s/g,"")}">📞 ${g.tel}</a>
-  <a class="btn" href="mailto:${g.mail}">✉️ Mailer la gérance</a></div>`})():""}
+  <a class="btn" href="mailto:${g.mail}">✉️ Mailer la gérance</a>
+  <a class="btn" onclick="geranceModal('${bienId}')">✎ Modifier / arrêter la gérance</a></div>`})():`<div class="card" style="cursor:pointer;background:#f8fafc" onclick="geranceModal('${bienId}')"><b>🏢 Gérance : aucune</b><div style="font-size:12px;color:var(--gris)">Logement en gestion directe — cliquer pour renseigner une agence de gérance</div></div>`}
  ${notes.map(n=>`<div class="card" style="background:#fffbeb"><b>📝 Note</b><div style="font-size:12px">${n.txt}</div></div>`).join("")}
  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px">
  ${syndicCard(b)}
@@ -1598,12 +1599,31 @@ function mdlImport(inp){const f=inp.files&&inp.files[0];if(!f)return;const fr=ne
 
 const REGIMES=[["nu","Location nue — 2044"],["meuble","Location meublée — BIC"],["perso","Usage perso (non déclaré)"],["sci","SCI — 2072"]];
 function regimeOf(b){return b.regime||(b.meuble?"meuble":(b.statut==="Usage perso"?"perso":"nu"));}
+function geranceModal(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ const g=(DB.gerances||[]).find(x=>x.bien===bid)||{};
+ openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>🏢 Gérance — '+esc(b.nom)+'</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
+ +fld("Agence / société de gérance",g.nom,"gr_nom")
+ +fld("N° de mandat (et date)",g.mandat,"gr_md")
+ +fld("Gestionnaire référent",g.gest,"gr_gt")
+ +fld("Honoraires (ex : 7 % HT des loyers)",g.honoraire,"gr_ho")
+ +fld("Téléphone",g.tel,"gr_te")+fld("Mail",g.mail,"gr_ml")
+ +'<button class="btn g grand" onclick="geranceSave(\''+bid+'\')">💾 Enregistrer</button>'
+ +((DB.gerances||[]).some(x=>x.bien===bid)?'<button class="btn r grand" onclick="geranceDel(\''+bid+'\')">🗑 Arrêter la gérance (retour en gestion directe)</button>':""));}
+function geranceSave(bid){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():""};const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ if(!DB.gerances)DB.gerances=[];
+ const nom=v("gr_nom");let g=DB.gerances.find(x=>x.bien===bid);
+ if(!nom){if(g)DB.gerances=DB.gerances.filter(x=>x.bien!==bid);b.gerance="";}
+ else{if(!g){g={bien:bid};DB.gerances.push(g);}
+  g.nom=nom;g.mandat=v("gr_md");g.gest=v("gr_gt");g.honoraire=v("gr_ho");g.tel=v("gr_te");g.mail=v("gr_ml");b.gerance=nom;}
+ save();closeModal();render();toast("Gérance enregistrée ✓");}
+function geranceDel(bid){const b=DB.biens.find(x=>x.id===bid);DB.gerances=(DB.gerances||[]).filter(x=>x.bien!==bid);if(b)b.gerance="";save();closeModal();render();toast("Gérance arrêtée — retour en gestion directe ✓");}
 function bienModal(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
  openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>⚙️ Paramètres du logement</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
  +fld("Nom du logement",b.nom,"bf_nom")+fld("Adresse",b.adresse,"bf_ad")
  +'<label>Statut</label><select id="bf_st">'+["Loué","À louer","Travaux","Usage perso","Copro"].map(s=>'<option'+(b.statut===s?" selected":"")+'>'+s+'</option>').join("")+'</select>'
  +'<label>Régime fiscal</label><select id="bf_rg">'+REGIMES.map(g=>'<option value="'+g[0]+'"'+(regimeOf(b)===g[0]?" selected":"")+'>'+g[1]+'</option>').join("")+'</select>'
  +fld("Loyer principal HC (€)",b.loyer,"bf_loy","number")+fld("Provisions charges (€)",b.charges,"bf_ch","number")
+ +'<button class="btn" onclick="geranceModal(\''+bid+'\')">🏢 Gérance…</button>'
  +'<button class="btn g grand" onclick="bienSave(\''+bid+'\')">💾 Enregistrer</button>');}
 function bienSave(bid){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};const b=DB.biens.find(x=>x.id===bid);if(!b)return;
  if(v("bf_nom"))b.nom=v("bf_nom");b.adresse=v("bf_ad");
