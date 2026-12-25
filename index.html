@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.15.2";
+const VERSION="0.15.3";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -684,7 +684,7 @@ function relHtml(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return"";
  if(!cms.length)h+="<div style='font-size:12px;color:var(--gris)'>Aucun relevé. Ajoute un relevé (eau, gaz, électricité) pour démarrer l'historique.</div>";
  cms.forEach(cm=>{const l=rel.filter(r=>r.compteur===cm).sort((a,c)=>(a.date||"").localeCompare(c.date||""));
   const last=l[l.length-1],rop=!!RELOPEN[bid+"|"+cm];
-  h+="<h3 style='cursor:pointer' onclick=\"relTog('"+bid+"','"+String(cm).replace(/'/g,"&#39;")+"')\">"+(rop?"▾":"▸")+" "+esc(cm)+(last?" — dernier index <b>"+last.indice+"</b> le "+fmtD(last.date):"")+" <small style='font-weight:400;color:var(--gris)'>("+l.length+")</small></h3>";
+  h+="<h3 style='cursor:pointer' onclick=\"relTog('"+bid+"','"+String(cm).replace(/'/g,"&#39;")+"')\">"+(rop?"▾":"▸")+" "+esc(cm)+(last?" — dernier index <b>"+last.indice+"</b> le "+fmtD(last.date):"")+" <small style='font-weight:400;color:var(--gris)'>("+l.length+")</small> <button class='btn' style='padding:1px 7px;font-size:10px' onclick=\"event.stopPropagation();relRen('"+bid+"','"+String(cm).replace(/'/g,"&#39;")+"')\">✎</button></h3>";
   const lst=rop?l:(last?[last]:[]);
   h+=lst.map(rr=>{const ix=(DB.releves||[]).indexOf(rr);const prev=l[l.indexOf(rr)-1];const d=prev?Math.round((rr.indice-prev.indice)*100)/100:null;
    return "<div class='kv'><span>"+fmtD(rr.date)+" · <b>"+rr.indice+"</b>"+(d!=null?" <small style='font-weight:400;color:var(--gris)'>(+"+d+")</small>":"")+"</span><span><button class='btn' style='padding:2px 8px' onclick=\"relModal('"+bid+"',"+ix+")\">✎</button> <button class='btn r' style='padding:2px 8px' onclick=\"relDel('"+bid+"',"+ix+")\">🗑</button></span></div>";}).reverse().join("");
@@ -713,10 +713,17 @@ function relSave(bid,i){const v=id=>{const e=document.getElementById(id);return 
  if(i>=0)DB.releves[i]=e;else DB.releves.push(e);
  save();closeModal();render();toast("Relevé enregistré ✓");}
 function relDel(bid,i){if(!confirm("Supprimer ce relevé ?"))return;DB.releves.splice(i,1);save();closeModal();render();toast("Relevé supprimé");}
+function relRen(bid,cm){openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>📝 Renommer le compteur</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +"<div style='font-size:12px;color:var(--gris);margin:6px 0'>Le nouveau nom s'appliquera à tous les relevés de ce compteur — l'historique et les index sont conservés.</div>"
+ +"<label>Nom / n° du compteur</label><input id='rr_nn' value='"+esc(cm)+"'>"
+ +"<button class='btn g grand' onclick=\"relRenSave('"+bid+"','"+String(cm).replace(/'/g,"&#39;")+"')\">💾 Enregistrer</button>");}
+function relRenSave(bid,cm){const e=document.getElementById("rr_nn");if(!e)return;const nn=e.value.trim();if(!nn){toast("Nom requis");return;}
+ let n=0;(DB.releves||[]).forEach(r=>{if(r.bien===bid&&r.compteur===cm){r.compteur=nn;n++;}});
+ save();closeModal();render();toast("Compteur renommé ✓ ("+n+" relevé(s))");}
 function relSyndic(bid){const b=DB.biens.find(x=>x.id===bid);const s=b.syndic||{};
  const rel=(DB.releves||[]).filter(r=>r.bien===bid&&r.fluide==="eau");
  const cms=[...new Set(rel.map(r=>r.compteur))];
- const corps="Bonjour,\n\nVeuillez trouver ci-dessous les derniers relevés des compteurs d'eau ("+b.nom+") :\n\n"+cms.map(c=>{const l=rel.filter(r=>r.compteur===c).sort((a,x)=>(a.date||"").localeCompare(x.date||""));const last=l[l.length-1];return "- "+c+" : index "+last.indice+" au "+fmtD(last.date);}).join("\n")+"\n\nCordialement,\n"+(DB.proprio||"Le bailleur");
+ const corps="Bonjour,\n\nVeuillez trouver ci-dessous les derniers relevés des compteurs d'eau ("+b.nom+") :\n\n"+cms.map(c=>{const l=rel.filter(r=>r.compteur===c).sort((a,x)=>(a.date||"").localeCompare(x.date||""));const last=l[l.length-1];const prev=l[l.length-2];return "- "+c+" : index "+last.indice+" au "+fmtD(last.date)+(prev?" (pr\u00E9c\u00E9dent "+prev.indice+" au "+fmtD(prev.date)+", +"+(Math.round((last.indice-prev.indice)*100)/100)+")":"")+(last.notes?" \u2014 note : "+last.notes:"");}).join("\n")+"\n\nCordialement,\n"+(DB.proprio||"Le bailleur");
  if(!s.mail){toast("⚠️ Pas d'email syndic — complète la fiche syndic");syndicModal(bid);return;}
  mailTo(s.mail,"Relevés compteurs d'eau — "+b.nom,corps);}
 function actHtml(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return"";
@@ -837,10 +844,12 @@ function appelDel(i){if(!confirm("Supprimer cet appel de fonds ?"))return;DB.app
 
 function mailTo(mail,sujet,corps){corps=String(corps||"");
  const go=()=>{window.location.href="mailto:"+mail+"?subject="+encodeURIComponent(sujet||"")+"&body="+encodeURIComponent(corps);};
- if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(corps).then(()=>{toast("Corps du mail copié ✓ — colle-le (Ctrl+V) si le corps du mail ouvert est vide");go();},()=>{mailModal(corps);go();});}
- else{mailModal(corps);go();}}
-function mailModal(corps){openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>✉️ Corps du mail</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
- +"<div style='font-size:12px;color:var(--gris);margin:6px 0'>Certaines applications mail vident le corps des longs mails — le texte est ci-dessous, copie-le puis colle-le dans le mail :</div>"
+ mailModal(corps,mail,sujet);
+ try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(corps).then(()=>toast("Corps du mail copié ✓ (secours si l'appli mail le perd)"),()=>{});}catch(e){}
+ go();}
+function mailModal(corps,mail,sujet){openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>✉️ Corps du mail</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +((mail||sujet)?"<div class='kv'><span>À</span><span style='font-weight:700'>"+esc(mail||"")+"</span></div><div class='kv'><span>Objet</span><span>"+esc(sujet||"")+"</span></div>":"")
+ +"<div style='font-size:12px;color:var(--gris);margin:6px 0'>L'application mail s'ouvre normalement avec tout ce texte. Si ton application (ex. Mailo) met le texte dans le champ destinataire ou vide le corps : remets l'adresse ci-dessus, puis copie-colle le texte ci-dessous.</div>"
  +"<textarea id='mm_tx' rows='10'>"+esc(corps)+"</textarea>"
  +"<button class='btn g grand' onclick=\"var t=document.getElementById('mm_tx');t.select();try{navigator.clipboard.writeText(t.value)}catch(e){document.execCommand('copy')};toast('Corps copié ✓')\">📋 Copier le texte</button>");}
 function mailAttr(mail,sujet,corps){return ("mailTo("+JSON.stringify(String(mail))+","+JSON.stringify(String(sujet))+","+JSON.stringify(String(corps))+")").replace(/'/g,"&#39;");}
