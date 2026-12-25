@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.15.4";
+const VERSION="0.15.5";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -176,11 +176,11 @@ function echeances(){
  DB.locataires.forEach(lo=>{const bn=DB.biens.find(x=>x.id===lo.bienId);if(!bn||String(lo.statut||"").indexOf("en place")<0)return;
   if(!lo.assur){out.push({d:new Date(auj.getFullYear(),auj.getMonth(),auj.getDate()),t:"Date d’assurance manquante — "+bn.nom,c:"yellow",b:bn.id});return;}if(new Date(lo.assur)<auj){out.push({d:new Date(auj.getFullYear(),auj.getMonth(),auj.getDate()),t:"Assurance périmée — attestation à réclamer — "+bn.nom,c:"red",b:bn.id});return;}
  const a=new Date(lo.assur);let nd=new Date(Y,a.getMonth(),a.getDate());if(nd<auj)nd=new Date(Y+1,a.getMonth(),a.getDate());let rd=new Date(nd.getTime()-30*864e5);if(rd<auj)rd=new Date(auj.getFullYear(),auj.getMonth(),auj.getDate());out.push({d:rd,t:"Relance assurance locataire — "+bn.nom,c:(nd-auj)<15*864e5?"red":"orange",b:bn.id});});
- DB.biens.forEach(b=>{if(b.statut==="Copro")return;const p2=b.pno;if(!p2||!p2.date)return;
-  if(new Date(p2.date)<auj){out.push({d:new Date(auj.getFullYear(),auj.getMonth(),auj.getDate()),t:"PNO périmée — assurance bailleur à renouveler — "+b.nom,c:"red",b:b.id});return;}
+ DB.biens.forEach(b=>{if(b.statut==="Copro")return;if(/garage|parking|box/i.test(String(b.nom||""))&&b.statut!=="Loué")return;const p2=b.pno;if(!p2||!p2.date)return;const al=b.statut==="Usage perso"?"Assurance habitation":"Assurance PNO";
+  if(new Date(p2.date)<auj){out.push({d:new Date(auj.getFullYear(),auj.getMonth(),auj.getDate()),t:(b.statut==="Usage perso"?"Assurance habitation":"PNO")+" périmée — à renouveler — "+b.nom,c:"red",b:b.id});return;}
   const a2=new Date(p2.date);let n2=new Date(Y,a2.getMonth(),a2.getDate());if(n2<auj)n2=new Date(Y+1,a2.getMonth(),a2.getDate());
   let r2=new Date(n2.getTime()-30*864e5);if(r2<auj)r2=new Date(auj.getFullYear(),auj.getMonth(),auj.getDate());
-  out.push({d:r2,t:"Renouveler assurance PNO — "+b.nom+(p2.comp?" ("+p2.comp+")":""),c:(n2-auj)<15*864e5?"red":"orange",b:b.id});});
+  out.push({d:r2,t:"Renouveler "+al.toLowerCase()+" — "+b.nom+(p2.comp?" ("+p2.comp+")":""),c:(n2-auj)<15*864e5?"red":"orange",b:b.id});});
  const dRef=new Date(auj.getFullYear(),auj.getMonth(),auj.getDate());
  const lastEau={};(DB.releves||[]).forEach(r=>{if(r.fluide!=="eau")return;const bn2=DB.biens.find(x=>x.id===r.bien);if(!bn2)return;if(bn2.statut!=="Copro"&&!bn2.syndic)return;if(!lastEau[r.bien]||String(lastEau[r.bien].date||"")<String(r.date||""))lastEau[r.bien]=r;});
  Object.keys(lastEau).forEach(bid2=>{const bn2=DB.biens.find(x=>x.id===bid2);if(!bn2)return;const nd=new Date(lastEau[bid2].date);nd.setMonth(nd.getMonth()+6);
@@ -1372,7 +1372,7 @@ function impCtrl(bImp){
  const locEnPlace=b=>(DB.locataires||[]).some(l=>l.bienId===b.id&&String(l.statut||"").includes("en place"));
  // 1. Rubriques attendues TOUS les ans
  push("r","Aucune assurance PNO / GLI (rubrique 223) saisie pour "+Y,loues.filter(b=>b.statut!=="Copro"&&!dOf(b,K223,Y).length));
- push("o","Pas d’assurance PNO (223) pour "+Y+" — bien non loué, PNO souvent obligatoire en copropriété (à confirmer)",autres.filter(b=>b.statut!=="Copro"&&!dOf(b,K223,Y).length));
+ push("o","Pas d’assurance PNO (223) pour "+Y+" — bien non loué, PNO souvent obligatoire en copropriété (à confirmer)",autres.filter(b=>b.statut!=="Copro"&&!(/garage|parking|box/i.test(String(b.nom||""))&&b.statut!=="Loué")&&!dOf(b,K223,Y).length));
  push(tfSev,"Aucune taxe foncière (rubrique 227) saisie pour "+Y+(tfSev==="o"?" — avis attendu vers novembre, à saisir dès réception":" — à saisir avant la déclaration"),bAct.filter(b=>!dOf(b,K227,Y).length&&!tfCouvert(b)));
  // 2. Historique : rubrique présente les années précédentes mais absente cette année
  push("o","Charges de syndic (229/230) saisies les années précédentes mais aucune pour "+Y,bAct.filter(b=>!dOf(b,K229,Y).length&&prec.some(y=>dOf(b,K229,y).length)));
@@ -1652,17 +1652,21 @@ function pnoSave(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
  save();render();toast("Assurance PNO enregistr\u00e9e \u2713");}
 function pnoHtml(bid){const bn=DB.biens.find(x=>x.id===bid);if(!bn)return"";
  if(bn.statut==="Copro")return "<div class='card' style='background:#ecfdf5'><b>🏢 Bien commun de copropriété</b><div style='font-size:12px;margin-top:2px'>Assurance de l'immeuble souscrite par le syndic — pas de PNO individuelle à gérer ici.</div><div style='font-size:12px;margin-top:4px'>⚠️ Ce bien peut être géré par <b>plusieurs copropriétaires</b> (en l'occurrence : vous, la SCI, et la Mairie pour le local du bas). Les relevés de compteurs ci-dessous servent à la répartition entre copropriétaires — enregistre un relevé par compteur et par copropriétaire si besoin.</div></div>";
+ const gar=/garage|parking|box/i.test(String(bn.nom||""));
+ if(gar&&bn.statut!=="Lou\u00e9")return "<div class='card' style='background:#eff6ff'><b>🚗 Garage non lou\u00e9 \u2014 assurance</b><div style='font-size:12px'>Un garage non lou\u00e9 n\u2019exige pas de PNO : tu peux le rattacher \u00e0 ton assurance habitation (garantie des d\u00e9pendances / b\u00e2timents annexes) \u2014 v\u00e9rifie qu\u2019il est bien mentionn\u00e9 au contrat. Le jour o\u00f9 tu le mets en location, cette fiche affichera la carte PNO bailleur.</div></div>";
+ const perso=bn.statut==="Usage perso";
+ const tit=perso?"🏠 Assurance habitation":"🛡️ Assurance PNO";
  const p=bn.pno||{};
  const inp="<div style='margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center'><label style='margin:0;font-size:11px'>Compagnie</label><input placeholder='Compagnie' id='pno_c_"+bid+"' value='"+esc(p.comp||"")+"' style='flex:1;min-width:110px'><label style='margin:0;font-size:11px'>N\u00b0 contrat</label><input placeholder='N\u00b0 de contrat' id='pno_n_"+bid+"' value='"+esc(p.num||"")+"' style='width:130px'><label style='margin:0;font-size:11px'>Renouvellement</label><input type='date' id='pno_d_"+bid+"' value='"+String(p.date||"")+"'><button class='btn g' style='padding:4px 10px' onclick='pnoSave(\""+bid+"\")'>💾 Enregistrer</button></div>";
  const det=(p.comp?" \u00b7 Compagnie : <b>"+esc(p.comp)+"</b>":"")+(p.num?" \u00b7 Contrat n\u00b0 <b>"+esc(p.num)+"</b>":"");
- if(!p.date)return "<div class='card' style='background:#fef2f2'><b>🛡️ Assurance PNO bailleur : non renseign\u00e9e</b><div style='font-size:12px'>Risque de la location vide : informe ici la compagnie, le n\u00b0 de contrat et la date de renouvellement annuel pour activer le rappel automatique.</div>"+inp+"</div>";
+ if(!p.date)return "<div class='card' style='background:#fef2f2'><b>"+tit+" : non renseign\u00e9e</b><div style='font-size:12px'>"+(perso?"Propri\u00e9taire occupant : informe ici la compagnie, le n\u00b0 de contrat et la date de renouvellement annuel de ton assurance habitation (MRH) pour activer le rappel.":"Risque de la location vide : informe ici la compagnie, le n\u00b0 de contrat et la date de renouvellement annuel pour activer le rappel automatique.")+"</div>"+inp+"</div>";
  const auj=new Date();const a=new Date(p.date);
- if(a<auj)return "<div class='card' style='background:#fef2f2'><b>🛡️ Assurance PNO : p\u00e9rim\u00e9e</b><div style='font-size:12px'>\u00c9ch\u00e9ance d\u00e9pass\u00e9e depuis le "+fmtD(p.date)+det+" \u2014 le logement n\u2019est plus couvert, \u00e0 renouveler d\u2019urgence (rappel rouge \u00e0 l\u2019\u00e9ch\u00e9ancier).</div>"+inp+"</div>";
+ if(a<auj)return "<div class='card' style='background:#fef2f2'><b>"+tit+" : p\u00e9rim\u00e9e</b><div style='font-size:12px'>\u00c9ch\u00e9ance d\u00e9pass\u00e9e depuis le "+fmtD(p.date)+det+" \u2014 le bien n\u2019est plus couvert, \u00e0 renouveler d\u2019urgence (rappel rouge \u00e0 l\u2019\u00e9ch\u00e9ancier).</div>"+inp+"</div>";
  let nd=new Date(auj.getFullYear(),a.getMonth(),a.getDate());if(nd<auj)nd=new Date(auj.getFullYear()+1,a.getMonth(),a.getDate());
  const jours=Math.round((nd-auj)/864e5);
  const iso=nd.getFullYear()+"-"+String(nd.getMonth()+1).padStart(2,"0")+"-"+String(nd.getDate()).padStart(2,"0");
- if(jours>30)return "<div class='card' style='background:#f0fdf4'><b>🛡️ Assurance PNO bailleur : \u00e0 jour</b><div style='font-size:12px'>Renouvellement le "+fmtD(iso)+" (dans "+jours+" jours)"+det+".</div>"+inp+"</div>";
- return "<div class='card' style='background:#fffbeb'><b>🛡️ Assurance PNO \u00e0 renouveler</b><div style='font-size:12px'>Renouvellement le "+fmtD(iso)+" (dans "+jours+" jours)"+det+" \u2014 r\u00e9ception attendue de l\u2019avis d\u2019\u00e9ch\u00e9ance.</div>"+inp+"</div>";}
+ if(jours>30)return "<div class='card' style='background:#f0fdf4'><b>"+tit+" : \u00e0 jour</b><div style='font-size:12px'>Renouvellement le "+fmtD(iso)+" (dans "+jours+" jours)"+det+".</div>"+inp+"</div>";
+ return "<div class='card' style='background:#fffbeb'><b>"+tit+" \u00e0 renouveler</b><div style='font-size:12px'>Renouvellement le "+fmtD(iso)+" (dans "+jours+" jours)"+det+" \u2014 r\u00e9ception attendue de l\u2019avis d\u2019\u00e9ch\u00e9ance.</div>"+inp+"</div>";}
 function docWord(nom,corps){
  const a=document.createElement("a");
  a.href=URL.createObjectURL(new Blob(["\ufeff<html><head><meta charset='UTF-8'></head><body style='font-family:Calibri,Arial,sans-serif'>"+corps+"</body></html>"],{type:"application/msword"}));
