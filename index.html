@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.18.0";
+const VERSION="0.19.0";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -239,6 +239,7 @@ function accueil(){
   <button class="pastille" style="background:var(--orange)" onclick="vueTrv()"><span class="ico">🔧</span>Travaux</button>
   <button class="pastille" style="background:#0d9488" onclick="vueAppF()"><span class="ico">🏢</span>Appels fonds${naf?`<small>${naf} à payer</small>`:""}</button>
   <button class="pastille" style="background:#7c3aed" onclick="vueImpots()"><span class="ico">🏛️</span>Impôts<small>déclaration ${anneeImpots}</small></button>
+  <button class="pastille" style="background:#0891b2" onclick="vueContacts()"><span class="ico">📇</span>Contacts<small>syndics · entreprises</small></button>
   <button class="pastille" style="background:#334155" onclick="vueAdmin()"><span class="ico">⚙️</span>Réglages</button></div>
   <div class="card" style="margin-top:12px;font-size:11px;color:var(--gris)">Base : ${DB.recettes.length} loyers · ${DB.depenses.length} dépenses · ${DB.locations.length} baux · 💾 locale (navigateur) · ${DB.edls.length} EDL. Base alimentable en permanence.</div>`;
  if(DESK()){const Y=new Date().getFullYear();
@@ -1444,6 +1445,54 @@ function impSousBloc(titre,aide,bImp,f20){
  +'</div>';
 }
 
+function vueContacts(){view="contacts";render();}
+function contactsHtml(){
+ if(!DB.fournisseurs)DB.fournisseurs=[];
+ const nbEcrit=f=>{const n=DB.depenses.filter(d=>d.fournisseur&&d.fournisseur.toLowerCase()===f.nom.toLowerCase()).length;
+  const biens=[];DB.depenses.forEach(d=>{if(d.fournisseur&&d.fournisseur.toLowerCase()===f.nom.toLowerCase()){const b=DB.biens.find(x=>x.id===d.bien);if(b&&biens.indexOf(b.nom)<0)biens.push(b.nom);}});
+  return {n:n,biens:biens};};
+ let h='<button class="ret" onclick="go(\'accueil\')">←</button>'
+ +'<div class="card"><b>📇 Contacts & coordonnées</b><div style="font-size:11px;color:var(--gris);margin-top:4px">Syndics, agences de gérance, artisans et entreprises : tout le carnet d\'adresses de tes locations. Les syndics sont proposés en menu déroulant dans la fiche de chaque logement ; les entreprises alimentent la vue 🏛️ Impôts (adresses d\'artisans demandées dans la déclaration).</div></div>'
+ +'<div class="card"><b>🏢 Syndics</b>'+synAnnHtml()+'<div style="font-size:11px;color:var(--gris);margin-top:6px">Base commune des syndics : choisie par menu déroulant dans la fiche de chaque logement. Plusieurs points de contact possibles par syndic (ex : une interlocutrice pour le local pro, une autre pour un immeuble).</div></div>'
+ +'<div class="card"><b>📄 Agences de gérance</b>';
+ if(!(DB.gerances||[]).length)h+='<div style="font-size:12px;color:var(--gris)">Aucune gérance enregistrée — renseigne-la depuis la fiche d\'un logement (🏢 Gérance…).</div>';
+ else h+=DB.gerances.map(g=>{const b=DB.biens.find(x=>x.id===g.bien);
+  return "<div class='kv'><span><b>"+esc(g.nom)+"</b>"+(g.gest?" · "+esc(g.gest):"")+(b?"<br><small style='font-weight:400;font-size:10px;color:var(--gris)'>gère "+esc(b.nom)+"</small>":"")
+  +(g.honoraire?"<br><small style='font-weight:400;font-size:10px;color:var(--gris)'>Honoraires : "+esc(g.honoraire)+"</small>":"")
+  +(g.mandat?"<br><small style='font-weight:400;font-size:10px;color:var(--gris)'>Mandat : "+esc(g.mandat)+"</small>":"")+"</span><span>"
+  +(g.tel?"<a class='btn g' style='padding:2px 8px' href='tel:"+esc(String(g.tel).replace(/\\s/g,""))+"'>📞</a> ":"")
+  +(g.mail?"<a class='btn' style='padding:2px 8px' href='mailto:"+esc(g.mail)+"'>✉️</a> ":"")
+  +(b?"<button class='btn' style='padding:2px 8px' onclick='geranceModal(\""+b.id+"\")'>✎</button>":"")+"</span></div>";}).join("");
+ h+='</div>'
+ +'<div class="card"><b>🏗️ Entreprises & artisans</b>'
+ if(!DB.fournisseurs.length)h+='<div style="font-size:12px;color:var(--gris)">Aucune entreprise enregistrée — elles se créent automatiquement depuis la vue 🏛️ Impôts (clic sur un fournisseur), ou ajoute-en une ci-dessous.</div>';
+ else h+=DB.fournisseurs.map(function(f,fi){const e=nbEcrit(f);
+  return "<div class='kv'><span><b>"+esc(f.nom)+"</b>"
+  +(f.adresse?"<br><small style='font-weight:400;font-size:10px;color:var(--bleu)'>📍 "+esc(f.adresse)+"</small>":"")
+  +(f.tel?"<br><small style='font-weight:400;font-size:10px'>📞 "+esc(f.tel)+"</small>":"")
+  +(f.mail?"<br><small style='font-weight:400;font-size:10px'>✉️ "+esc(f.mail)+"</small>":"")
+  +(f.siret?"<br><small style='font-weight:400;font-size:10px;color:var(--gris)'>SIRET "+esc(f.siret)+"</small>":"")
+  +(e.n?"<br><small style='font-weight:400;font-size:10px;color:var(--gris)'>"+e.n+" écriture(s) · "+e.biens.map(esc).join(", ")+"</small>":"")+"</span><span><button class='btn' style='padding:2px 8px' onclick='fournEdit("+fi+")'>✎</button> <button class='btn r' style='padding:2px 8px' onclick='fournDel("+fi+")'>🗑</button></span></div>";}).join("");
+ h+="<button class='btn' onclick='fournAdd()'>＋ Ajouter une entreprise / un artisan</button></div>";
+ return h;}
+function fournAdd(){if(!DB.fournisseurs)DB.fournisseurs=[];DB.fournisseurs.push({nom:""});fournEdit(DB.fournisseurs.length-1);}
+function fournEdit(fi){const f=DB.fournisseurs[fi];if(!f)return;
+ openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>🏗️ '+esc(f.nom||"Nouvelle entreprise")+'</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
+ +'<div style="font-size:11px;color:var(--gris);margin:4px 0">Artisan, entreprise de travaux, gestionnaire… L\'adresse sert notamment pour la déclaration (nom et adresse des entreprises ayant réalisé les travaux).</div>'
+ +fld("Nom",f.nom,"fe_nom")
+ +fld("Adresse",f.adresse,"fe_ad")
+ +fld("Téléphone",f.tel,"fe_te")+fld("Mail",f.mail,"fe_ml")+fld("SIRET (facultatif)",f.siret,"fe_si")
+ +'<button class="btn g grand" onclick="fournEditSave('+fi+')">💾 Enregistrer</button>'
+ +'<button class="btn r grand" onclick="fournDel('+fi+')">🗑 Supprimer</button>');}
+function fournEditSave(fi){const f=DB.fournisseurs[fi];if(!f)return;
+ const v=id=>{const e=document.getElementById(id);return e?e.value.trim():""};
+ const nom=v("fe_nom");if(!nom){toast("Le nom est obligatoire");return;}
+ const ls=DB.depenses.filter(d=>d.fournisseur&&d.fournisseur===f.nom);
+ f.nom=nom;f.adresse=v("fe_ad");f.tel=v("fe_te");f.mail=v("fe_ml");f.siret=v("fe_si");
+ save();closeModal();render();toast("Entreprise enregistrée ✓");}
+function fournDel(fi){const f=DB.fournisseurs[fi];if(!f)return;
+ if(!confirm("Supprimer « "+f.nom+" » du carnet ?\\nLes dépenses déjà saisies ne sont pas touchées."))return;
+ DB.fournisseurs.splice(fi,1);save();closeModal();render();toast("Entreprise supprimée");}
 function vueImpots(){view="impots";render();}
 function impAdrGroupes(){const groups={};const ord=[];
  DB.biens.forEach(b=>{const k=(b.adresse||"").trim()||("\u00a7"+b.nom);if(!groups[k])ord.push(k);(groups[k]=groups[k]||[]).push(b);});
@@ -1562,7 +1611,7 @@ function adminHtml(){
  <div class="card"><b>👤 Utilisateurs & PIN</b>
   ${DB.users.map((u,i)=>`<div class="kv"><span>${u.nom} (${u.appareil})</span><span><input style="width:80px;margin:0" value="${u.pin}" onchange="DB.users[${i}].pin=this.value;save()"></span></div>`).join("")}
   <button class="btn" onclick="const n=prompt('Nom ?');if(n){DB.users.push({nom:n,pin:'1111',appareil:'—'});save();render()}">+ Utilisateur</button></div>
- <div class="card"><b>🏢 Annuaire des syndics</b>${synAnnHtml()}<div style="font-size:11px;color:var(--gris);margin-top:6px">Base commune des syndics : choisie par menu déroulant dans la fiche de chaque logement. Plusieurs points de contact possibles par syndic (ex : une interlocutrice pour le local pro, une autre pour un immeuble).</div></div>
+ <div class="card"><b>📇 Contacts & coordonnées</b><div style="font-size:12px;margin:6px 0">Syndics, agences de gérance, artisans et entreprises sont désormais réunis dans l'onglet dédié (pastille 📇 de l'accueil).</div><button class="btn g" onclick="vueContacts()">📇 Ouvrir Contacts</button></div>
  <div class="card"><b>👤 Identité du bailleur (documents)</b>
  ${bailleurHtml()}</div>
  <div class="card"><b>✉️ Modèles de mail</b>${modelesHtml()}<div style="font-size:11px;color:var(--gris);margin-top:6px">Placeholders : {loc} (nom du locataire), {bien} (logement). Stockés dans la base, exportables en JSON.</div></div>
@@ -2015,6 +2064,7 @@ function render(){
  else if(view==="edlrefedit")h+=edlRefEditHtml();
  else if(view==="appf")h+=appFHtml();
  else if(view==="impots")h+=impotsHtml();
+ else if(view==="contacts")h+=contactsHtml();
  else if(view==="admin")h+='<div style="text-align:right;font-size:11px;color:var(--gris);margin:2px 0 6px">Version '+VERSION+' · <a href="https://etiennetr-cyber.github.io/gestion-immo/" onclick="location.reload(true);return false" style="color:inherit">recharger</a></div>'+adminHtml();
  if(view==="edl"){["sc","sc2"].forEach(function(cid){const c=document.getElementById(cid);if(c&&c.__dirty){window.__sigKeep=window.__sigKeep||{};window.__sigKeep[cid]=c.toDataURL("image/png");}});}
  h+=`</main>`;$().innerHTML=h;
