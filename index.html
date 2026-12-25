@@ -424,7 +424,8 @@ function ficheBien(){
   <div class="kv"><span>Honoraires</span><span style="font-weight:400;font-size:11px">${g.honoraire}</span></div>
   <a class="btn g" href="tel:${g.tel.replace(/\s/g,"")}">📞 ${g.tel}</a>
   <a class="btn" href="mailto:${g.mail}">✉️ Mailer la gérance</a>
-  <a class="btn" onclick="geranceModal('${bienId}')">✎ Modifier / arrêter la gérance</a></div>`})():`<div class="card" style="cursor:pointer;background:#f8fafc" onclick="geranceModal('${bienId}')"><b>🏢 Gérance : aucune</b><div style="font-size:12px;color:var(--gris)">Logement en gestion directe — cliquer pour renseigner une agence de gérance</div></div>`}
+  <a class="btn" onclick="geranceModal('${bienId}')">✎ Modifier / arrêter la gérance</a>
+  <a class="btn" onclick="gerImportModal('${bienId}')">📄 Importer un compte rendu</a></div>`})():`<div class="card" style="cursor:pointer;background:#f8fafc" onclick="geranceModal('${bienId}')"><b>🏢 Gérance : aucune</b><div style="font-size:12px;color:var(--gris)">Logement en gestion directe — cliquer pour renseigner une agence de gérance</div></div>`}
  ${notes.map(n=>`<div class="card" style="background:#fffbeb"><b>📝 Note</b><div style="font-size:12px">${n.txt}</div></div>`).join("")}
  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px">
  ${syndicCard(b)}
@@ -1599,6 +1600,50 @@ function mdlImport(inp){const f=inp.files&&inp.files[0];if(!f)return;const fr=ne
 
 const REGIMES=[["nu","Location nue — 2044"],["meuble","Location meublée — BIC"],["perso","Usage perso (non déclaré)"],["sci","SCI — 2072"]];
 function regimeOf(b){return b.regime||(b.meuble?"meuble":(b.statut==="Usage perso"?"perso":"nu"));}
+function gerImportModal(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ const auj=new Date(),iso=auj.getFullYear()+"-"+String(auj.getMonth()+1).padStart(2,"0")+"-"+String(auj.getDate()).padStart(2,"0");
+ openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>📄 Compte rendu de gérance — '+esc(b.nom)+'</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
+ +'<div style="font-size:12px;color:var(--gris);margin:4px 0">Colle ci-dessous le texte du compte rendu (copier-coller depuis le PDF ou le mail de l\u2019agence, surtout depuis un ordinateur). L\u2019appli reconnaît dates, libellés et montants, propose le type (dépense/recette) et la rubrique impôts. Tu coches/décoches et ajustes ligne par ligne avant intégration — rien n\u2019entre dans la base sans validation.</div>'
+ +'<textarea id="gi_txt" rows="10" style="width:100%;font-size:12px" placeholder="Ex :\n05/01/2026 Honoraires de gestion 68,42\n15/01/2026 Loyer encaissé 920,00\n12/02/2026 Taxe foncière 412,00"></textarea>'
+ +'<div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap"><label style="margin:0;font-size:11px">Date par défaut (lignes sans date)</label><input type="date" id="gi_def" value="'+iso+'"><button class="btn g" onclick="gerAnalyse(\''+bid+'\')">🔍 Analyser</button></div>'
+ +'<div id="gi_res"></div>');}
+function gerNum(s){s=s.replace(/[\s\u00a0\u202f]/g,"");const nd=(s.match(/[.,]/g)||[]).length;if(nd>1)s=s.replace(/\./g,"").replace(",",".");else s=s.replace(",",".");return parseFloat(s)||0;}
+function gerRubSel(i,ty,rub){const DEP=Object.keys(RUBLEGAL),REC=["Loyer","Indemnité assurance","Dépôt de garantie (encaissement)","Régularisation de charges","Subvention / remboursement","Divers"];
+ const opts=ty==="r"?REC:DEP;if(opts.indexOf(rub)<0){rub=opts[0];if(window.__giRows&&window.__giRows[i])window.__giRows[i].rub=rub;}
+ return "<select id='gi_rb_"+i+"' onchange=\"window.__giRows["+i+"].rub=this.value\">"+opts.map(o=>"<option"+(o===rub?" selected":"")+">"+esc(o)+"</option>").join("")+"</select>";}
+function gerAnalyse(bid){const txt=(document.getElementById("gi_txt")||{}).value||"";const def=(document.getElementById("gi_def")||{}).value||"";
+ const rows=[],seen=new Set();
+ txt.split(/\r?\n/).forEach(l=>{l=l.trim();if(l.length<5)return;if(/^(total|solde|report|page|p\.|compte rendu)/i.test(l))return;
+  const dm=l.match(/(\d{1,2})[\/\.\-](\d{1,2})[\/\.\-](\d{2,4})/);let d=def;
+  if(dm){let y=+dm[3];if(y<100)y+=2000;d=y+"-"+String(Math.min(12,Math.max(1,+dm[2]))).padStart(2,"0")+"-"+String(Math.min(31,Math.max(1,+dm[1]))).padStart(2,"0");}
+  const rest=dm?l.replace(dm[0]," "):l;
+  const nums=(rest.match(/-?\d[\d\u00a0\u202f .,]*/g)||[]).map(gerNum).filter(x=>x>0);
+  if(!nums.length)return;const mt=nums[nums.length-1];
+  const lib=rest.replace(/-?\d[\d\u00a0\u202f .,]*/g," ").replace(/\u20ac/g,"").replace(/\s{2,}/g," ").trim();
+  if(!lib)return;const L=lib.toLowerCase();
+  let type="d";
+  if(/loyer|encaiss|recette|allocation|apl|versement loc|indemn/.test(L)&&!/provision|honoraire|frais|taxe|travail|entretien|r\u00e9par/.test(L))type="r";
+  let rub="";
+  if(type==="r"){rub=/indemn/.test(L)?"Indemnité assurance":/d[ée]p[o\u00f4]t|garantie/.test(L)?"Dépôt de garantie (encaissement)":/r[ée]gul/.test(L)?"Régularisation de charges":/loyer|encaiss|allocation|apl/.test(L)?"Loyer":"Divers";}
+  else{rub=/honoraire|gestion|administration|frais d.agence|frais d'agence/.test(L)?"221/222 · Frais d'administration et de gestion":/taxe fonci/.test(L)?"227 · Taxe foncière (hors TEOM)":/teom/.test(L)?"Hors 2044 · Non déductible (capital, TEOM, usage perso)":/syndic|provision|copro|r[ée]gularisation de charges/.test(L)?"229/230 · Syndic : provisions et régularisation":/assur|pno|gli|impay/.test(L)?"223 · Assurance (PNO, GLI, impayés)":/am[ée]lioration|agrandiss/.test(L)?"224 · Travaux d'amélioration":/entretien|r[ée]par|travail|maintenance|d[ée]pannage/.test(L)?"224 · Entretien et réparations":/int[ée]r[êe]ts|emprunt|cr[ée]dit/.test(L)?"250 · Intérêts et frais d'emprunt":"Divers · À ventiler";}
+  const dup=DB.depenses.some(x=>x.bien===bid&&x.date===d&&Math.abs((x.montant||0)-mt)<0.005)||DB.recettes.some(x=>x.bien===bid&&x.date===d&&Math.abs((x.montant||0)-mt)<0.005);
+  const key=d+"|"+mt+"|"+lib.slice(0,12).toLowerCase();const deja=seen.has(key);seen.add(key);
+  rows.push({d,lib,mt,type,rub,dup:dup||deja});});
+ window.__giRows=rows;window.__giBid=bid;
+ const res=document.getElementById("gi_res");if(!res)return;
+ if(!rows.length){res.innerHTML="<div style='font-size:12px;color:#b91c1c;margin-top:8px'>Aucune ligne reconnue — vérifie que les lignes contiennent une date ou un montant.</div>";return;}
+ res.innerHTML='<table style="width:100%;font-size:11px;margin-top:8px;border-collapse:collapse"><tr><th></th><th>Date</th><th>Libellé</th><th>Montant</th><th>Type</th><th>Rubrique impôts</th></tr>'
+ +rows.map((r,i)=>"<tr"+(r.dup?" style='opacity:.55'":"")+"><td><input type='checkbox' id='gi_ck_"+i+"'"+(r.dup?"":" checked")+(r.dup?" title='Semble déjà importé'":"")+"></td><td>"+esc(r.d)+"</td><td style='max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' title='"+esc(r.lib)+"'>"+esc(r.lib)+"</td><td><b>"+eur(r.mt)+"</b></td><td><select id='gi_ty_"+i+"' onchange=\"window.__giRows["+i+"].type=this.value;document.getElementById('gi_rb_td_"+i+"').innerHTML=gerRubSel("+i+",this.value,'')\"><option value='d'"+(r.type==="d"?" selected":"")+">Dépense</option><option value='r'"+(r.type==="r"?" selected":"")+">Recette</option></select></td><td id='gi_rb_td_"+i+"'>"+gerRubSel(i,r.type,r.rub)+"</td></tr>").join("")+"</table>"
+ +"<div style='font-size:10px;color:var(--gris);margin-top:4px'>"+rows.filter(r=>r.dup).length+" ligne(s) ressemblant à un doublon (déjà en base ou déjà dans ce texte) sont décochées.</div>"
+ +"<button class='btn g grand' style='margin-top:8px' onclick='gerImportDo()'>📥 Importer les lignes cochées</button>";}
+function gerImportDo(){const rows=window.__giRows||[],bid=window.__giBid;const g=(DB.gerances||[]).find(x=>x.bien===bid)||{};
+ let nd=0,nr=0;
+ rows.forEach((r,i)=>{const ck=document.getElementById("gi_ck_"+i);if(!ck||!ck.checked)return;
+  const ty=document.getElementById("gi_ty_"+i),rb=document.getElementById("gi_rb_"+i);
+  const t=(ty&&ty.value)?ty.value:r.type,rub=(rb&&rb.value)?rb.value:r.rub;
+  if(t==="r"){DB.recettes.push({bien:bid,montant:r.mt,date:r.d,annee:+r.d.slice(0,4),loc:g.gest||"",rub:rub});nr++;}
+  else{DB.depenses.push({bien:bid,montant:r.mt,date:r.d,fournisseur:g.nom||"Gérance",rubrique:rub,desc:r.lib,annee:+r.d.slice(0,4)});nd++;}});
+ save();closeModal();render();toast("Import gérance : "+nd+" dépense(s) + "+nr+" recette(s) ✓");}
 function geranceModal(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
  const g=(DB.gerances||[]).find(x=>x.bien===bid)||{};
  openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>🏢 Gérance — '+esc(b.nom)+'</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
@@ -1608,7 +1653,8 @@ function geranceModal(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
  +fld("Honoraires (ex : 7 % HT des loyers)",g.honoraire,"gr_ho")
  +fld("Téléphone",g.tel,"gr_te")+fld("Mail",g.mail,"gr_ml")
  +'<button class="btn g grand" onclick="geranceSave(\''+bid+'\')">💾 Enregistrer</button>'
- +((DB.gerances||[]).some(x=>x.bien===bid)?'<button class="btn r grand" onclick="geranceDel(\''+bid+'\')">🗑 Arrêter la gérance (retour en gestion directe)</button>':""));}
+ +((DB.gerances||[]).some(x=>x.bien===bid)?'<button class="btn r grand" onclick="geranceDel(\''+bid+'\')">🗑 Arrêter la gérance (retour en gestion directe)</button>':"")
+ +'<button class="btn grand" onclick="closeModal();gerImportModal(\''+bid+'\')">📄 Importer un compte rendu de gérance</button>');}
 function geranceSave(bid){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():""};const b=DB.biens.find(x=>x.id===bid);if(!b)return;
  if(!DB.gerances)DB.gerances=[];
  const nom=v("gr_nom");let g=DB.gerances.find(x=>x.bien===bid);
