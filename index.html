@@ -1644,10 +1644,11 @@ function gerImportDo(){const rows=window.__giRows||[],bid=window.__giBid;const g
   if(t==="r"){DB.recettes.push({bien:bid,montant:r.mt,date:r.d,annee:+r.d.slice(0,4),loc:g.gest||"",rub:rub});nr++;}
   else{DB.depenses.push({bien:bid,montant:r.mt,date:r.d,fournisseur:g.nom||"Gérance",rubrique:rub,desc:r.lib,annee:+r.d.slice(0,4)});nd++;}});
  save();closeModal();render();toast("Import gérance : "+nd+" dépense(s) + "+nr+" recette(s) ✓");}
+function gerNomOpts(){const ns=[].concat(DB.biens.map(x=>x.syndic&&x.syndic.nom),(DB.gerances||[]).map(x=>x.nom)).filter(Boolean);const uq=[];ns.forEach(n=>{if(uq.indexOf(n)<0)uq.push(n)});return uq.map(n=>"<option value=\""+esc(n)+"\">").join("");}
 function geranceModal(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
  const g=(DB.gerances||[]).find(x=>x.bien===bid)||{};
  openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>🏢 Gérance — '+esc(b.nom)+'</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
- +fld("Agence / société de gérance",g.nom,"gr_nom")
+ +'<label>Agence / société de gérance</label><input id="gr_nom" list="gr_dl" value="'+esc(g.nom||"")+'" placeholder="Sélectionner un syndic de la base ou saisir une agence"><datalist id="gr_dl">'+gerNomOpts()+'</datalist>'
  +fld("N° de mandat (et date)",g.mandat,"gr_md")
  +fld("Gestionnaire référent",g.gest,"gr_gt")
  +fld("Honoraires (ex : 7 % HT des loyers)",g.honoraire,"gr_ho")
