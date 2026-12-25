@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.17.0";
+const VERSION="0.18.0";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -1340,6 +1340,7 @@ function docWordEDLVoir(){const e=edlFull||DB.edls[edlVoir];if(!e)return;const d
 let anneeImpots=new Date().getFullYear();
 let impDecl="perso";
 let impSel="tous";
+let impFil={sci:true,part:true};
 let echOpen=false;
 let DIAGOPEN={},ECHOPEN={};
 let echHor=15;
@@ -1452,16 +1453,25 @@ function impotsHtml(){
  const Y=anneeImpots;
  const grp=impAdrGroupes();
  const sel=grp.find(g=>g.key===impSel);
- const bSel=sel?sel.biens:DB.biens.slice();
+ let bSel=sel?sel.biens:DB.biens.slice();
+ bSel=bSel.filter(b=>regimeOf(b)==="sci"?impFil.sci:impFil.part);
+ if(!DB.fournisseurs)DB.fournisseurs=[];
+ window.__impFourns=[];
+ const fIdx=nom=>{let i=window.__impFourns.indexOf(nom);if(i>=0)return i;window.__impFourns.push(nom);return window.__impFourns.length-1;};
+ const fournLink=nom=>{const f=DB.fournisseurs.find(x=>x.nom===nom);
+  return '<a style="cursor:pointer;color:var(--bleu);font-weight:700" onclick="fournModal('+fIdx(nom)+')">'+esc(nom)+'</a>'+(f&&f.adresse?' <span style="font-size:10px;color:var(--bleu);font-weight:400">📍 '+esc(f.adresse)+'</span>':' <span style="font-size:9px;color:var(--gris);font-weight:400">(📍 adresse ?)</span>');};
+ const fl='<label style="font-size:11px;margin:0;font-weight:700;color:var(--gris)"><input type="checkbox" style="width:auto;margin:0 4px 0 0" '+(impFil.sci?"checked":"")+' onchange="impFil.sci=this.checked;render()">🏢 SCI (2072)</label>'
+  +'<label style="font-size:11px;margin:0;font-weight:700;color:var(--gris)"><input type="checkbox" style="width:auto;margin:0 4px 0 0" '+(impFil.part?"checked":"")+' onchange="impFil.part=this.checked;render()">👤 Particulier (2044/BIC)</label>';
  const dd='<select style="width:auto;max-width:100%;font-size:12px" onchange="impSel=this.value;render()">'
-  +'<option value="tous"'+(impSel==="tous"?" selected":"")+'>🏛️ Tous les logements ('+DB.biens.length+')</option>'
-  +grp.map(g=>'<option value="'+esc(g.key)+'"'+(impSel===g.key?" selected":"")+'>'+esc((g.adr||"—")+" · "+g.biens.map(b=>b.nom).join(" + "))+'</option>').join("")+'</select>';
+  +'<option value="tous"'+(impSel==="tous"?" selected":"")+'>🏛️ Tous les logements ('+bSel.length+')</option>'
+  +grp.map(g=>{const gb=g.biens.filter(b=>regimeOf(b)==="sci"?impFil.sci:impFil.part);if(!gb.length)return "";
+   return '<option value="'+esc(g.key)+'"'+(impSel===g.key?" selected":"")+'>'+esc((g.adr||"—")+" · "+gb.map(b=>b.nom).join(" + "))+'</option>';}).join("")+'</select>';
  const regimes=[];bSel.forEach(b=>{const r=regimeOf(b);if(regimes.indexOf(r)<0)regimes.push(r);});
  const recs=DB.recettes.filter(x=>bSel.some(b=>b.id===x.bien)&&AN(x)===Y).sort((a,b)=>a.date<b.date?-1:1);
  const deps=DB.depenses.filter(d=>bSel.some(b=>b.id===d.bien)&&AN(d)===Y).sort((a,b)=>a.date<b.date?-1:1);
  const recT=recs.reduce((s,x)=>s+x.montant,0),depT=deps.reduce((s,d)=>s+d.montant,0);
  const rOrder=RUBRIQUES.slice();
- deps.forEach(d=>{const r=rubOf(d.rubrique)||"Divers · À ventiler";if(rOrder.indexOf(r)<0)rOrder.push(r);});
+ deps.forEach(d=>{const r=d.rubrique?rubOf(d.rubrique):"Divers · À ventiler";if(rOrder.indexOf(r)<0)rOrder.push(r);});
  const rubOfD=d=>d.rubrique?rubOf(d.rubrique):"Divers · À ventiler";
  const lignes=r=>deps.filter(d=>rubOfD(d)===r);
  const bn=id=>{const b=DB.biens.find(x=>x.id===id);return b?b.nom:"—";};
@@ -1470,8 +1480,8 @@ function impotsHtml(){
  +'<div class="card"><b>🏛️ Déclaration impôts '+Y+'</b>'
  +'<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0">'
  +'<button class="btn" onclick="anneeImpots--;render()">◀</button><b style="font-size:16px">'+Y+'</b><button class="btn" onclick="anneeImpots++;render()">▶</button>'
- +dd+'</div>'
- +'<div style="font-size:11px;color:var(--gris)">Sélection : '+(sel?esc(sel.adr)+" — "+sel.biens.map(b=>esc(b.nom)).join(", "):"tous les logements")
+ +fl+dd+'</div>'
+ +'<div style="font-size:11px;color:var(--gris)">Sélection : '+(sel?esc(sel.adr)+" — "+bSel.map(b=>esc(b.nom)).join(", "):(bSel.length===DB.biens.length?"tous les logements":bSel.map(b=>esc(b.nom)).join(", ")))
  +' · Régime'+(regimes.length>1?"s":"")+' : '+regimes.map(r=>esc((REGIMES.find(g=>g[0]===r)||[])[1]||r)).join(" · ")+'</div>'
  +'<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:6px"><span>Encaissé <b style="color:#059669">'+eur(recT)+'</b></span><span>Dépenses <b style="color:#b91c1c">'+eur(depT)+'</b></span><span>Résultat <b style="color:'+(recT-depT>=0?"#059669":"#b91c1c")+'">'+eur(recT-depT)+'</b></span><span style="color:var(--gris)">'+recs.length+' recette(s) · '+deps.length+' dépense(s)</span></div>'
  +(l223c.length?'<button class="btn" style="margin-top:8px" onclick="impFixCredit()">🔧 Corriger : déplacer '+l223c.length+' assurance(s) crédit ('+eur(l223c.reduce((s,d)=>s+d.montant,0))+') de la ligne 223 vers la ligne 250</button>':'')
@@ -1479,19 +1489,55 @@ function impotsHtml(){
  if(!recs.length&&!deps.length)h+='<div class="card" style="background:#fffbeb">Aucune écriture pour '+Y+' sur cette sélection.</div>';
  if(recs.length){h+='<details class="card" open style="background:#f0fdf4"><summary style="cursor:pointer;font-weight:700">💰 Loyers et recettes encaissés — '+eur(recT)+' ('+recs.length+')</summary>'
   +'<table style="font-size:11px">'+recs.map(x=>'<tr><td style="white-space:nowrap;padding:1px 8px 1px 0">'+fmtD(x.date)+'</td><td style="padding:1px 8px 1px 0">'+esc(bn(x.bien))+'</td><td style="padding:1px 8px 1px 0">'+esc(String(x.loc||x.rub||"Loyer"))+'</td><td style="text-align:right"><b>'+eur(x.montant)+'</b></td></tr>').join("")+'</table></details>';}
- rOrder.forEach(r=>{const ls=lignes(r);if(!ls.length)return;
+ const HINT={"223 · Assurance (PNO, GLI, impayés)":"Avez-vous pensé à saisir vos primes PNO / GLI de l'année ?",
+ "224 · Entretien et réparations":"Aucune dépense d'entretien saisie — normal si rien n'a été fait cette année.",
+ "224 · Travaux d'amélioration":"Aucun travail d'amélioration saisi pour "+Y+".",
+ "221/222 · Frais d'administration et de gestion":"Honoraires de gérance ou d'agence ? Sinon le forfait 222 (20 €/local) s'applique d'office.",
+ "250 · Intérêts et frais d'emprunt":"Crédit en cours ? Pensez aux intérêts + assurance emprunteur (27,33 €/mois).",
+ "227 · Taxe foncière (hors TEOM)":"Avez-vous reçu et saisi l'avis de taxe foncière ?",
+ "229/230 · Syndic : provisions et régularisation":"Provisions de charges de copropriété et régularisation N-1 saisies ?",
+ "220 · Charges récupérables non récupérées":"Rien à déclarer sauf charges restées à votre charge au départ d'un locataire.",
+ "Hors 2044 · Non déductible (capital, TEOM, usage perso)":"Capital remboursé, TEOM, usage perso : rien à déclarer — c'est normal.",
+ "Divers · À ventiler":"Aucune ligne à ventiler ✓"};
+ const isMag=f=>/brico|leroy|castorama|ikea|carrefour|boulanger|\bbut\b|dépôt|weldom|gamme vert|point p|ficea|screwfix/i.test(String(f||""));
+ rOrder.forEach(r=>{const ls=lignes(r);if(!ls.length&&!RUBRIQUES.includes(r))return;
   const tot=ls.reduce((s,d)=>s+d.montant,0);
   const isVent=r==="Divers · À ventiler",isHors=r.indexOf("Hors 2044")===0;
   const col=isVent?"#fffbeb":(isHors?"#f8fafc":"#fff");
+  h+='<details class="card"'+(ls.length?" open":"")+' style="background:'+col+'"><summary style="cursor:pointer;font-weight:700">'+esc(r)+' — <b>'+eur(tot)+'</b> <span style="font-weight:400;font-size:11px;color:var(--gris)">('+ls.length+' écriture'+(ls.length>1?"s":"")+')</span></summary>'
+  +'<div style="font-size:11px;color:var(--gris);margin:4px 0">'+esc(RUBLEGAL[r]||(isVent?"Lignes non ventilées : à répartir avant la déclaration":"rubrique libre"))+'</div>';
+  if(!ls.length){const aut=DB.depenses.filter(d=>AN(d)===Y&&rubOfD(d)===r&&!bSel.some(b=>b.id===d.bien));
+   const noms=[];aut.forEach(d=>{const b=DB.biens.find(x=>x.id===d.bien);if(b&&noms.indexOf(b.nom)<0)noms.push(b.nom);});
+   let msg=HINT[r]||"Avez-vous pensé aux dépenses de cette rubrique ?";
+   if(aut.length)msg='⚠ '+eur(aut.reduce((s,d)=>s+d.montant,0))+' existent déjà dans cette rubrique pour '+noms.map(esc).join(", ")+' (hors sélection) — vérifie qu\'il ne manque rien ici.';
+   h+='<div style="font-size:12px;background:#fef3c7;border-radius:8px;padding:8px">🤔 '+msg+'</div></details>';return;}
+  const lineTR=d=>{const ac=assCredit(d)&&r.indexOf("223")===0;
+   return '<tr'+(ac?' style="color:#c2410c"':'')+'><td style="white-space:nowrap;padding:1px 8px 1px 0">'+fmtD(d.date)+'</td><td style="padding:1px 8px 1px 0">'+esc(bn(d.bien))+'</td><td style="padding:1px 8px 1px 0">'+(d.fournisseur?fournLink(d.fournisseur):"")+(d.desc?" · "+esc(d.desc):"")+(ac?' <span style="font-size:10px">⚠ assurance crédit → à déclarer en 250</span>':'')+'</td><td style="text-align:right"><b>'+eur(d.montant)+'</b></td></tr>';};
+  if(r.indexOf("224")===0){const groups={};ls.forEach(d=>{const f=d.fournisseur||"—";(groups[f]=groups[f]||[]).push(d);});
+   h+=Object.keys(groups).map(f=>{const gl=groups[f];const gt=gl.reduce((s,d)=>s+d.montant,0);
+    return '<div style="margin-top:8px;border-top:1px dashed var(--bord);padding-top:6px"><b>'+fournLink(f)+'</b> <span style="font-weight:400;font-size:11px;color:var(--gris)">— total '+eur(gt)+'</span>'
+    +(isMag(f)?'<div style="font-size:11px;color:#c2410c;margin:2px 0">🧰 Magasin de fournitures → travaux réalisés par vous-même : pas d\'artisan, indiquez simplement le montant en travaux (pas d\'adresse d\'entreprise à reporter).</div>':'')
+    +'<table style="font-size:11px">'+gl.map(lineTR).join("")+'</table></div>';}).join("");}
+  else h+='<table style="font-size:11px">'+ls.map(lineTR).join("")+'</table>';
   let rep="";
   if(bSel.length>1){const sub={};ls.forEach(d=>{sub[d.bien]=(sub[d.bien]||0)+d.montant});
    rep='<div style="font-size:10px;color:var(--gris);margin-top:4px">Répartition : '+Object.keys(sub).map(k=>esc(bn(k))+" "+eur(sub[k])).join(" · ")+'</div>';}
-  h+='<details class="card" open style="background:'+col+'"><summary style="cursor:pointer;font-weight:700">'+esc(r)+' — <b>'+eur(tot)+'</b> <span style="font-weight:400;font-size:11px;color:var(--gris)">('+ls.length+' écriture'+(ls.length>1?"s":"")+')</span></summary>'
-  +'<div style="font-size:11px;color:var(--gris);margin:4px 0">'+esc(RUBLEGAL[r]||(isVent?"Lignes non ventilées : à répartir avant la déclaration":"rubrique libre"))+'</div>'
-  +'<table style="font-size:11px">'+ls.map(d=>{const ac=assCredit(d)&&r.indexOf("223")===0;
-   return '<tr'+(ac?' style="color:#c2410c"':'')+'><td style="white-space:nowrap;padding:1px 8px 1px 0">'+fmtD(d.date)+'</td><td style="padding:1px 8px 1px 0">'+esc(bn(d.bien))+'</td><td style="padding:1px 8px 1px 0">'+esc(String(d.fournisseur||"")+(d.desc?" · "+d.desc:""))+(ac?' <span style="font-size:10px">⚠ assurance crédit → à déclarer en 250</span>':'')+'</td><td style="text-align:right"><b>'+eur(d.montant)+'</b></td></tr>';}).join("")+'</table>'
-  +rep+'</details>';});
+  h+=rep+'</details>';});
  return h;}
+function fournModal(i){const nom=window.__impFourns&&window.__impFourns[i];if(!nom)return;
+ if(!DB.fournisseurs)DB.fournisseurs=[];
+ const f=DB.fournisseurs.find(x=>x.nom===nom)||{};
+ openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>📍 '+esc(nom)+'</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
+ +'<div style="font-size:11px;color:var(--gris);margin:4px 0">Pour la déclaration, l\'administration peut demander le nom et l\'adresse des entreprises ayant réalisé les travaux. Renseigne-les une fois, elles s\'afficheront partout.</div>'
+ +fld("Adresse",f.adresse,"fr_ad")
+ +fld("Téléphone",f.tel,"fr_te")+fld("Mail",f.mail,"fr_ml")+fld("SIRET (facultatif)",f.siret,"fr_si")
+ +'<button class="btn g grand" onclick="fournSave('+i+')">💾 Enregistrer</button>');}
+function fournSave(i){const nom=window.__impFourns&&window.__impFourns[i];if(!nom)return;
+ const v=id=>{const e=document.getElementById(id);return e?e.value.trim():""};
+ let f=DB.fournisseurs.find(x=>x.nom===nom);
+ if(!f){f={nom:nom};DB.fournisseurs.push(f);}
+ f.adresse=v("fr_ad");f.tel=v("fr_te");f.mail=v("fr_ml");f.siret=v("fr_si");
+ save();closeModal();render();toast("Fournisseur enregistré ✓");}
 function adminHtml(){
  const AN=d=>d.annee||+(d.date||"0").slice(0,4);
  const rbs=[...new Set(DB.depenses.filter(d=>AN(d)===anneeImpots&&d.rubrique).map(d=>rubOf(d.rubrique)))].sort();
