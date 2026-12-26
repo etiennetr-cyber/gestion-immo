@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.19.0";
+const VERSION="0.19.1";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -1611,7 +1611,7 @@ function adminHtml(){
  <div class="card"><b>👤 Utilisateurs & PIN</b>
   ${DB.users.map((u,i)=>`<div class="kv"><span>${u.nom} (${u.appareil})</span><span><input style="width:80px;margin:0" value="${u.pin}" onchange="DB.users[${i}].pin=this.value;save()"></span></div>`).join("")}
   <button class="btn" onclick="const n=prompt('Nom ?');if(n){DB.users.push({nom:n,pin:'1111',appareil:'—'});save();render()}">+ Utilisateur</button></div>
- <div class="card"><b>📇 Contacts & coordonnées</b><div style="font-size:12px;margin:6px 0">Syndics, agences de gérance, artisans et entreprises sont désormais réunis dans l'onglet dédié (pastille 📇 de l'accueil).</div><button class="btn g" onclick="vueContacts()">📇 Ouvrir Contacts</button></div>
+ 
  <div class="card"><b>👤 Identité du bailleur (documents)</b>
  ${bailleurHtml()}</div>
  <div class="card"><b>✉️ Modèles de mail</b>${modelesHtml()}<div style="font-size:11px;color:var(--gris);margin-top:6px">Placeholders : {loc} (nom du locataire), {bien} (logement). Stockés dans la base, exportables en JSON.</div></div>
