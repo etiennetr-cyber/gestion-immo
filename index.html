@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.20.0";
+const VERSION="0.21.0";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -241,6 +241,7 @@ function accueil(){
   <button class="pastille" style="background:#7c3aed" onclick="vueImpots()"><span class="ico">🏛️</span>Impôts<small>déclaration ${anneeImpots}</small></button>
   <button class="pastille" style="background:#0891b2" onclick="vueContacts()"><span class="ico">📇</span>Contacts<small>syndics · entreprises</small></button>
   <button class="pastille" style="background:#475569" onclick="vueCompte()"><span class="ico">👤</span>Compte<small>bailleur · SCI</small></button>
+  <button class="pastille" style="background:#b45309" onclick="vueEsti()"><span class="ico">📈</span>Estimation<small>revente · plus-value</small></button>
   <button class="pastille" style="background:#334155" onclick="vueAdmin()"><span class="ico">⚙️</span>Réglages</button></div>
   <div class="card" style="margin-top:12px;font-size:11px;color:var(--gris)">Base : ${DB.recettes.length} loyers · ${DB.depenses.length} dépenses · ${DB.locations.length} baux · 💾 locale (navigateur) · ${DB.edls.length} EDL. Base alimentable en permanence.</div>`;
  if(DESK()){const Y=new Date().getFullYear();
@@ -1343,6 +1344,8 @@ let anneeImpots=new Date().getFullYear();
 let impDecl="perso";
 let impSel="tous";
 let impFil={sci:true,part:true};
+let impMode="rubriques";
+let estSel="";
 let echOpen=false;
 let DIAGOPEN={},ECHOPEN={};
 let echHor=15;
@@ -1513,6 +1516,182 @@ function sciSave(){const v=id=>{const e=document.getElementById(id);return e?e.v
  if(!DB.sci)DB.sci={};
  DB.sci.nom=v("sc_nom");DB.sci.forme=v("sc_fo");DB.sci.adresse=v("sc_ad");DB.sci.rcs=v("sc_rc");DB.sci.gerant=v("sc_ge");DB.sci.capital=v("sc_ca");DB.sci.iban=v("sc_ib");DB.sci.date=v("sc_da");
  save();render();toast("Identité SCI enregistrée ✓");}
+function vueEsti(){view="esti";render();}
+function pvCalc(det,pvBrute){
+ const d=Math.max(0,Math.floor(det||0));
+ const y621=Math.max(0,Math.min(d,21)-5);
+ let abIR=y621*0.06+(d>=22?0.04:0);
+ let abPS=y621*0.0165+(d>=22?0.016:0)+(d>22?(d-22)*0.09:0);
+ abIR=Math.min(1,abIR);abPS=Math.min(1,abPS);
+ const pvNIR=pvBrute*(1-abIR),pvNPS=pvBrute*(1-abPS);
+ const ir=pvNIR*0.19,ps=pvNPS*0.172;
+ let ta=0;if(pvNIR>100000)ta=pvNIR*0.025;else if(pvNIR>50000)ta=pvNIR*0.02;
+ return {det:d,abIR:abIR,abPS:abPS,pvNIR:pvNIR,pvNPS:pvNPS,ir:ir,ps:ps,ta:ta,tax:ir+ps+ta,net:pvBrute-ir-ps-ta};}
+function estiHtml(){
+ const b=DB.biens.find(x=>x.id===estSel)||DB.biens[0];
+ if(!b)return '<div class="card">Aucun logement.</div>';
+ if(!b.achat)b.achat={};
+ if(!b.esti)b.esti={ventes:[]};
+ const dd='<select style="width:auto;max-width:100%;font-size:12px" onchange="estSel=this.value;render()">'
+  +DB.biens.map(x=>'<option value="'+x.id+'"'+(x.id===b.id?" selected":"")+'>'+esc(x.nom)+'</option>').join("")+'</select>';
+ const a=b.achat,e=b.esti;
+ const ventes=(e.ventes||[]);
+ const m2s=ventes.filter(v=>v.surface>0&&v.prix>0).map(v=>v.prix/v.surface);
+ const m2=m2s.length?m2s.reduce((s,x)=>s+x,0)/m2s.length:0;
+ let sugg=m2*(a.surface||0);
+ if(!sugg&&e.prix)sugg=e.prix;
+ const pv=e.pv||sugg||0;
+ const det=a.date?((new Date()-(new Date(a.date)))/31557600000):0;
+ const frais=(a.fr==="r"?(a.frR||0):(a.prix||0)*0.075);
+ const travaux=(e.travMode==="r"?(e.trav||0):(e.travMode==="f"?(a.prix||0)*0.15:0));
+ const pvBrute=pv-((a.prix||0)+frais+travaux);
+ const res=pvCalc(det,Math.max(0,pvBrute));
+ const rp=b.statut==="Usage perso";
+ let h='<button class="ret" onclick="go(\'accueil\')">←</button>'
+ +'<div class="card"><b>📈 Estimation revente & plus-value</b>'
+ +'<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0">'+dd+'</div>'
+ +'<div style="font-size:11px;color:var(--gris)">Prix de marché d\u2019après les ventes déclarées (base DVF des impôts), puis calcul de la plus-value selon le régime des particuliers : 19 % IR + 17,2 % prélèvements sociaux, abattements par durée de détention (exonération d\u2019IR à 22 ans, totale à 30 ans). SCI à l\u2019IR : même régime. Résidence principale : exonérée.</div></div>'
+ +'<div class="card"><b>🛒 Achat</b>'
+ +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end">'
+ +'<div style="flex:1;min-width:130px"><label>Date d\u2019achat</label><input type="date" id="ea_da" value="'+esc(a.date||"")+'"></div>'
+ +'<div style="flex:1;min-width:110px"><label>Prix d\u2019achat (€)</label><input type="number" id="ea_px" value="'+(a.prix||"")+'"></div>'
+ +'<div style="flex:1;min-width:110px"><label>Surface (m²)</label><input type="number" id="ea_su" value="'+(a.surface||"")+'"></div></div>'
+ +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin-top:4px">'
+ +'<div style="flex:1;min-width:150px"><label>Frais d\u2019acquisition</label><select id="ea_fr"><option value="f"'+(a.fr!=="r"?" selected":"")+'>Forfait 7,5 % (non justifiés)</option><option value="r"'+(a.fr==="r"?" selected":"")+'>Réels justifiés</option></select></div>'
+ +'<div style="flex:1;min-width:110px" id="ea_frw"><label>Montant frais réels (€)</label><input type="number" id="ea_frr" value="'+(a.frR||"")+'"></div></div>'
+ +'<button class="btn g" onclick="estSave(\''+b.id+'\')">💾 Enregistrer l\u2019achat</button></div>'
+ +'<div class="card"><b>💰 Prix de marché — ventes déclarées (DVF)</b>'
+ +'<div style="font-size:11px;color:var(--gris);margin:4px 0">Cherche automatiquement les ventes déclarées à la DGFiP pour la commune du logement, ou ajoute des ventes repérées sur app.dvf.etalab.gouv.fr.</div>'
+ +'<button class="btn" onclick="dvfAuto(\''+b.id+'\')">🔎 Chercher les ventes DVF</button> <a class="btn gr" href="https://app.dvf.etalab.gouv.fr/" target="_blank">🗺️ Site DVF</a>'
+ +'<table style="font-size:11px;margin-top:6px"><tr><th>Date</th><th>Adresse</th><th>m²</th><th>Prix</th><th>€/m²</th><th></th></tr>'
+ +ventes.map((v,i)=>'<tr><td>'+esc(v.date)+'</td><td>'+esc(v.adresse||"")+(v.src==="DVF"?' <small style="color:var(--gris)">(DVF)</small>':'')+'</td><td>'+esc(v.surface||"—")+'</td><td><b>'+eur(v.prix)+'</b></td><td>'+(v.surface>0?Math.round(v.prix/v.surface):"—")+'</td><td><button class="btn r" style="padding:1px 6px" onclick="estVenteDel(\''+b.id+'\','+i+')">🗑</button></td></tr>').join("")+'</table>'
+ +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin-top:6px">'
+ +'<div style="flex:1;min-width:100px"><label>Date</label><input type="date" id="ev_da"></div>'
+ +'<div style="flex:2;min-width:140px"><label>Adresse</label><input id="ev_ad" placeholder="rue · ville"></div>'
+ +'<div style="flex:1;min-width:70px"><label>m²</label><input type="number" id="ev_su"></div>'
+ +'<div style="flex:1;min-width:90px"><label>Prix €</label><input type="number" id="ev_px"></div>'
+ +'<button class="btn" onclick="estVenteAdd(\''+b.id+'\')">＋ Ajouter</button></div>'
+ +(m2?'<div style="font-size:12px;margin-top:6px">Prix moyen constaté : <b>'+Math.round(m2)+' €/m²</b>'+(a.surface?' → estimation pour '+(a.surface)+' m² : <b>'+eur(sugg)+'</b>':'')+'</div>':'')
+ +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin-top:6px">'
+ +'<div style="flex:2;min-width:160px"><label>Prix de marché retenu pour la simulation (€)</label><input type="number" id="es_px" value="'+(e.prix||Math.round(sugg)||"")+'"></div></div></div>'
+ +'<div class="card"><b>🧮 Plus-value (régime des particuliers)</b>'
+ +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin:6px 0">'
+ +'<div style="flex:1;min-width:130px"><label>Prix de vente simulé (€)</label><input type="number" id="es_pv" value="'+(e.pv||"")+'" placeholder="par défaut : prix de marché"></div>'
+ +'<div style="flex:1;min-width:150px"><label>Travaux déductibles</label><select id="es_tm"><option value="n"'+(e.travMode!=="r"&&e.travMode!=="f"?" selected":"")+'>Aucun</option><option value="f"'+(e.travMode==="f"?" selected":"")+'>Forfait 15 % (détention > 5 ans)</option><option value="r"'+(e.travMode==="r"?" selected":"")+'>Réels justifiés (€)</option></select></div>'
+ +'<div style="flex:1;min-width:100px"><label>Travaux réels (€)</label><input type="number" id="es_tr" value="'+(e.trav||"")+'"></div>'
+ +'<button class="btn g" onclick="estSave2(\''+b.id+'\')">💾 Enregistrer & recalculer</button></div>'
+ +(a.date?'<div style="font-size:11px;color:var(--gris)">Détention : '+res.det+' an(s) · abattement IR '+(res.abIR*100).toFixed(0)+' % · abattement prélèvements sociaux '+(res.abPS*100).toFixed(1)+' %</div>':'<div style="font-size:12px;color:#b45309">Renseigne la date et le prix d\u2019achat pour calculer la plus-value.</div>')
+ +(rp?'<div style="font-size:12px;background:#ecfdf5;border-radius:8px;padding:8px;margin-top:6px">🏠 Résidence principale : plus-value exonérée à la vente (affichage informatif, aucune imposition).</div>':'')
+ +(det>=30?'<div style="font-size:12px;background:#ecfdf5;border-radius:8px;padding:8px;margin-top:6px">✅ Détention ≥ 30 ans : exonération totale (IR + prélèvements sociaux).</div>':'')
+ +(a.date?('<table style="font-size:12px;margin-top:6px">'
+  +'<tr><td>Prix de vente simulé</td><td style="text-align:right"><b>'+eur(pv)+'</b></td></tr>'
+  +'<tr><td>Prix d\u2019achat + frais + travaux</td><td style="text-align:right">'+eur((a.prix||0)+frais+travaux)+'</td></tr>'
+  +'<tr><td><b>Plus-value brute</b></td><td style="text-align:right"><b style="color:'+(pvBrute>=0?'#059669':'#b91c1c')+'">'+eur(pvBrute)+'</b></td></tr>'
+  +'<tr><td>Impôt (19 % après abattement)</td><td style="text-align:right">'+eur(res.ir)+'</td></tr>'
+  +'<tr><td>Prélèvements sociaux (17,2 % après abattement)</td><td style="text-align:right">'+eur(res.ps)+'</td></tr>'
+  +(res.ta?'<tr><td>Taxe additionnelle</td><td style="text-align:right">'+eur(res.ta)+'</td></tr>':'')
+  +'<tr style="border-top:2px solid var(--bord)"><td><b>Plus-value nette d\u2019impôts</b></td><td style="text-align:right"><b style="color:'+(res.net>=0?'#059669':'#b91c1c')+'">'+eur(res.net)+'</b></td></tr>'
+  +'<tr><td>Net vendeur estimé</td><td style="text-align:right"><b>'+eur(pv-res.tax)+'</b></td></tr></table>'):'')
+ +'</div>';
+ return h;}
+function estSave(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ const v=id=>{const e=document.getElementById(id);return e?e.value.trim():""};
+ const n=id=>{const e=document.getElementById(id);const x=parseFloat((e&&e.value||"").replace(",","."));return isNaN(x)?0:x;};
+ if(!b.achat)b.achat={};
+ b.achat.date=v("ea_da");b.achat.prix=n("ea_px");b.achat.surface=n("ea_su");
+ b.achat.fr=(document.getElementById("ea_fr")||{}).value||"f";b.achat.frR=n("ea_frr");
+ if(!b.esti)b.esti={ventes:[]};
+ b.esti.prix=n("es_px");
+ save();render();toast("Achat enregistré ✓");}
+function estSave2(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ const n=id=>{const e=document.getElementById(id);const x=parseFloat((e&&e.value||"").replace(",","."));return isNaN(x)?0:x;};
+ if(!b.esti)b.esti={ventes:[]};
+ b.esti.pv=n("es_pv");b.esti.travMode=(document.getElementById("es_tm")||{}).value||"n";b.esti.trav=n("es_tr");
+ save();render();toast("Simulation enregistrée ✓");}
+function estVenteAdd(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ const v=id=>{const e=document.getElementById(id);return e?e.value.trim():""};
+ const n=id=>{const e=document.getElementById(id);const x=parseFloat((e&&e.value||"").replace(",","."));return isNaN(x)?0:x;};
+ const px=n("ev_px");if(!px){toast("Indique au moins le prix de la vente");return;}
+ if(!b.esti)b.esti={ventes:[]};if(!b.esti.ventes)b.esti.ventes=[];
+ b.esti.ventes.push({date:v("ev_da"),adresse:v("ev_ad"),surface:n("ev_su"),prix:px,src:"manuel"});
+ save();render();toast("Vente comparable ajoutée ✓");}
+function estVenteDel(bid,i){const b=DB.biens.find(x=>x.id===bid);if(!b||!b.esti||!b.esti.ventes)return;
+ b.esti.ventes.splice(i,1);save();render();}
+async function dvfAuto(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ const adr=String(b.adresse||"");if(!adr){toast("Renseigne l\u2019adresse du logement (Paramètres)");return;}
+ const parts=adr.split(",").map(s=>s.trim());const commune=(parts[parts.length-1]||"").toUpperCase();
+ toast("Recherche DVF en cours…");
+ try{
+  const url="https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/demandes-de-valeurs-foncieres/records?where="+encodeURIComponent('commune="'+commune+'"')+"&order_by=date_mutation DESC&limit=100";
+  const r=await fetch(url);if(!r.ok)throw new Error("http");
+  const j=await r.json();
+  const rows=(j.results||[]).filter(x=>x.valeur_fonciere&&x.surface_reelle_bati&&/appartement|maison/i.test(String(x.type_local||"")));
+  if(!rows.length){toast("Aucune vente trouvée pour "+commune+" — ajoute des ventes manuellement");return;}
+  const rue=(parts[0]||"").replace(/^\d+\s*/,"").toUpperCase();
+  const prio=rows.filter(x=>String(x.voie||"").toUpperCase().includes(rue.slice(0,6)));
+  const sel=(prio.length?prio:rows).slice(0,10);
+  if(!b.esti)b.esti={ventes:[]};if(!b.esti.ventes)b.esti.ventes=[];
+  b.esti.ventes=sel.map(x=>({date:String(x.date_mutation||"").slice(0,10),adresse:(x.voie||"")+" · "+commune,surface:+x.surface_reelle_bati||0,prix:+x.valeur_fonciere||0,src:"DVF"}));
+  save();render();toast(sel.length+" vente(s) DVF importée(s) ✓");}
+ catch(e){toast("Requête DVF impossible (connexion ou accès bloqué) — utilise le site DVF + ajout manuel");}}
+function impFiches(bArr){
+ return bArr.map(function(b){return impFiche(b);}).join("")||'<div class="card">Aucun logement sélectionné.</div>';}
+function impFiche(b){
+ const AN=d=>d.annee||+(d.date||"0").slice(0,4);
+ const Y=anneeImpots;
+ const recsY=DB.recettes.filter(x=>x.bien===b.id&&AN(x)===Y);
+ const locs=(DB.locataires||[]).filter(l=>l.bienId===b.id);
+ const depsY=DB.depenses.filter(d=>d.bien===b.id&&AN(d)===Y);
+ const rubOfD=d=>d.rubrique?rubOf(d.rubrique):"Divers · À ventiler";
+ const lsRub=r=>depsY.filter(d=>rubOfD(d)===r);
+ const tw=lsRub(RUBRIQUES[2]).concat(lsRub(RUBRIQUES[1]));
+ const its=lsRub(RUBRIQUES[4]);
+ if(!b.achat)b.achat={};if(!b.credit)b.credit={};
+ const bnF=nom=>{const f=(DB.fournisseurs||[]).find(x=>x.nom===nom);return f&&f.adresse?f.adresse:"";};
+ let h='<div class="card" style="margin-top:10px;border-left:4px solid var(--bleu)"><b>📋 Fiche déclaration — '+esc(b.nom)+' ('+Y+')</b>'
+ +'<div style="font-size:11px;color:var(--gris);margin:2px 0 6px">Récapitulatif étape par étape : achat, locataire, rubriques, travaux, emprunt.</div>'
+ // 1. Achat
+ +'<h3>Étape 1 · Achat</h3>'
+ +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end">'
+ +'<div style="flex:1;min-width:120px"><label>Date</label><input type="date" id="ia_da_'+b.id+'" value="'+esc(b.achat.date||"")+'"></div>'
+ +'<div style="flex:1;min-width:110px"><label>Prix (€)</label><input type="number" id="ia_px_'+b.id+'" value="'+(b.achat.prix||"")+'"></div>'
+ +'<button class="btn g" style="margin-bottom:4px" onclick="impAchatSave(\''+b.id+'\')">💾</button></div>'
+ // 2. Locataire
+ +'<h3>Étape 2 · Locataire'+(locs.length>1?"s":"")+' de l\u2019année</h3>'
+ +(locs.length?locs.map(l=>'<div class="kv"><span>'+esc(l.nom)+(l.statut?" ("+esc(l.statut)+")":"")+(l.entree?" · entré le "+esc(l.entree):"")+'</span><span>'+(l.mail?'<a class="btn" style="padding:2px 8px" href="mailto:'+esc(l.mail)+'">✉️</a>':"")+'</span></div>').join(""):'<div style="font-size:12px;color:var(--gris)">Aucun locataire enregistré.</div>')
+ +'<div style="font-size:12px;margin-top:4px">Loyers encaissés '+Y+' : <b>'+eur(recsY.reduce((s,x)=>s+x.montant,0))+'</b> ('+recsY.length+' encaissement(s))</div>'
+ // 3. Rubriques
+ +'<h3>Étape 3 · Rubriques '+Y+'</h3>'
+ +'<table style="font-size:11px">'+RUBRIQUES.map(r=>{const ls=lsRub(r);const tot=ls.reduce((s,d)=>s+d.montant,0);if(!ls.length)return "";
+   return '<tr><td>'+esc(r)+'</td><td style="text-align:right"><b>'+eur(tot)+'</b> <small style="color:var(--gris)">('+ls.length+')</small></td></tr>';}).join("")+'</table>'
+ // 4. Travaux
+ +'<h3>Étape 4 · Travaux & entreprises</h3>'
+ +(tw.length?tw.map(d=>'<div style="font-size:12px;margin:2px 0">🔧 '+fmtD(d.date)+' · '+esc(String(d.fournisseur||""))+(d.desc?" — "+esc(d.desc):"")+(bnF(d.fournisseur)?' <span style="color:var(--bleu)">📍 '+esc(bnF(d.fournisseur))+'</span>':' <span style="font-size:10px;color:var(--gris)">(📍 adresse à renseigner dans 📇 Contacts ou Impôts)</span>')+' · <b>'+eur(d.montant)+'</b></div>').join(""):'<div style="font-size:12px;color:var(--gris)">Aucun travail/entretien saisi en '+Y+'.</div>')
+ // 5. Emprunt
+ +'<h3>Étape 5 · Emprunt</h3>'
+ +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end">'
+ +'<div style="flex:1;min-width:120px"><label>Banque</label><input id="ic_ba_'+b.id+'" value="'+esc(b.credit.banque||"")+'"></div>'
+ +'<div style="flex:1;min-width:120px"><label>Date de souscription</label><input type="date" id="ic_da_'+b.id+'" value="'+esc(b.credit.date||"")+'"></div>'
+ +'<div style="flex:1;min-width:100px"><label>Montant emprunté (€)</label><input type="number" id="ic_mt_'+b.id+'" value="'+(b.credit.montant||"")+'"></div>'
+ +'<div style="flex:1;min-width:80px"><label>Taux (%)</label><input type="number" step="0.01" id="ic_tx_'+b.id+'" value="'+(b.credit.taux||"")+'"></div>'
+ +'<button class="btn g" style="margin-bottom:4px" onclick="crSave(\''+b.id+'\')">💾</button></div>'
+ +(its.length?'<table style="font-size:11px;margin-top:4px">'+its.map(d=>'<tr><td>'+fmtD(d.date)+'</td><td>'+esc(String(d.fournisseur||""))+(d.desc?" — "+esc(d.desc):"")+'</td><td style="text-align:right"><b>'+eur(d.montant)+'</b></td></tr>').join("")
+  +'<tr style="border-top:2px solid var(--bord)"><td colspan="2"><b>Total intérêts '+Y+'</b></td><td style="text-align:right"><b>'+eur(its.reduce((s,d)=>s+d.montant,0))+'</b></td></tr></table>':'<div style="font-size:12px;color:var(--gris)">Aucun intérêt saisi en '+Y+' (ligne 250).</div>')
+ +'</div>';
+ return h;}
+function impAchatSave(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ const v=id=>{const e=document.getElementById(id);return e?e.value.trim():""};
+ const n=id=>{const e=document.getElementById(id);const x=parseFloat((e&&e.value||"").replace(",","."));return isNaN(x)?0:x;};
+ if(!b.achat)b.achat={};
+ b.achat.date=v("ia_da_"+bid);b.achat.prix=n("ia_px_"+bid);
+ save();render();toast("Achat enregistré ✓");}
+function crSave(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
+ const v=id=>{const e=document.getElementById(id);return e?e.value.trim():""};
+ const n=id=>{const e=document.getElementById(id);const x=parseFloat((e&&e.value||"").replace(",","."));return isNaN(x)?0:x;};
+ if(!b.credit)b.credit={};
+ b.credit.banque=v("ic_ba_"+bid);b.credit.date=v("ic_da_"+bid);b.credit.montant=n("ic_mt_"+bid);b.credit.taux=n("ic_tx_"+bid);
+ save();render();toast("Crédit enregistré ✓");}
+function vueImpots(){view="impots";render();}
 function vueImpots(){view="impots";render();}
 function impAdrGroupes(){const groups={};const ord=[];
  DB.biens.forEach(b=>{const k=(b.adresse||"").trim()||("\u00a7"+b.nom);if(!groups[k])ord.push(k);(groups[k]=groups[k]||[]).push(b);});
@@ -1550,9 +1729,13 @@ function impotsHtml(){
  +'<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0">'
  +'<button class="btn" onclick="anneeImpots--;render()">◀</button><b style="font-size:16px">'+Y+'</b><button class="btn" onclick="anneeImpots++;render()">▶</button>'
  +fl+dd+'</div>'
+ +'<div style="margin-top:6px"><button class="btn'+(impMode!=="fiche"?" g":"")+'" onclick="impMode=\'rubriques\';render()">📑 Vue rubriques</button> <button class="btn'+(impMode==="fiche"?" g":"")+'" onclick="impMode=\'fiche\';render()">📋 Fiche par logement (étapes)</button></div>'
  +'<div style="font-size:11px;color:var(--gris)">Sélection : '+(sel?esc(sel.adr)+" — "+bSel.map(b=>esc(b.nom)).join(", "):(bSel.length===DB.biens.length?"tous les logements":bSel.map(b=>esc(b.nom)).join(", ")))
  +' · Régime'+(regimes.length>1?"s":"")+' : '+regimes.map(r=>esc((REGIMES.find(g=>g[0]===r)||[])[1]||r)).join(" · ")+'</div>'
  +'<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:6px"><span>Encaissé <b style="color:#059669">'+eur(recT)+'</b></span><span>Dépenses <b style="color:#b91c1c">'+eur(depT)+'</b></span><span>Résultat <b style="color:'+(recT-depT>=0?"#059669":"#b91c1c")+'">'+eur(recT-depT)+'</b></span><span style="color:var(--gris)">'+recs.length+' recette(s) · '+deps.length+' dépense(s)</span></div>'
+ +(l223c.length?'':'')
+ +'';
+ if(impMode==="fiche")return h+impFiches(bSel);
  +(l223c.length?'<button class="btn" style="margin-top:8px" onclick="impFixCredit()">🔧 Corriger : déplacer '+l223c.length+' assurance(s) crédit ('+eur(l223c.reduce((s,d)=>s+d.montant,0))+') de la ligne 223 vers la ligne 250</button>':'')
  +'</div>';
  if(!recs.length&&!deps.length)h+='<div class="card" style="background:#fffbeb">Aucune écriture pour '+Y+' sur cette sélection.</div>';
@@ -2074,6 +2257,7 @@ function render(){
  else if(view==="impots")h+=impotsHtml();
  else if(view==="contacts")h+=contactsHtml();
  else if(view==="compte")h+=compteHtml();
+ else if(view==="esti")h+=estiHtml();
  else if(view==="admin")h+='<div style="text-align:right;font-size:11px;color:var(--gris);margin:2px 0 6px">Version '+VERSION+' · <a href="https://etiennetr-cyber.github.io/gestion-immo/" onclick="location.reload(true);return false" style="color:inherit">recharger</a></div>'+adminHtml();
  if(view==="edl"){["sc","sc2"].forEach(function(cid){const c=document.getElementById(cid);if(c&&c.__dirty){window.__sigKeep=window.__sigKeep||{};window.__sigKeep[cid]=c.toDataURL("image/png");}});}
  h+=`</main>`;$().innerHTML=h;
