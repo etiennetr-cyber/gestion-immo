@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.22.0";
+const VERSION="0.22.1";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -1076,7 +1076,7 @@ function trvHtml(){
  +[['suivi','📋 Suivi & plan'],['hist','📜 Historique'],['eq','🔌 Électroménager']].map(t=>'<button class="btn'+(trvTab===t[0]?' g':'')+'" style="flex:1;min-width:100px" onclick="trvSetTab(\''+t[0]+'\')">'+t[1]+'</button>').join('')
  +'</div></div>';
  if(trvTab==="suivi"){
-  const pl=DB.travaux.map((t,i)=>({t,i})).filter(o=>o.t.etat!=="realise"&&(!formTrv.bien||o.t.bien===formTrv.bien)).sort((a,c)=>(a.t.date||"").localeCompare(c.t.date||""));
+  const pl=DB.travaux.map((t,i)=>({t,i})).filter(o=>o.t.etat==="planifie"&&(!formTrv.bien||o.t.bien===formTrv.bien)).sort((a,c)=>(a.t.date||"").localeCompare(c.t.date||""));
   return '<button class="ret" onclick="go(\'accueil\')">←</button>'+selT
   +'<div class="card" style="display:flex;gap:6px;flex-wrap:wrap">'
   +'<button class="btn grand" onclick="trvModal(\'planifie\')">🔧 Planifier un travail</button>'
@@ -1086,7 +1086,7 @@ function trvHtml(){
    :'<div class="card"><div style="font-size:12px;color:var(--gris)">Aucun travail planifié. L\'historique (onglet 📜) liste tout ce qui a été fait.</div></div>');}
  if(trvTab==="hist"){
   const items=[];
-  DB.travaux.filter(t=>t.etat==="realise"&&(!formTrv.bien||t.bien===formTrv.bien)).forEach(t=>items.push({d:t.date||"",titre:t.titre,bien:t.bien,montant:(t.facture||{}).montant||0,four:(t.facture||{}).fournisseur||"",k:"t"}));
+  DB.travaux.filter(t=>t.etat!=="planifie"&&(!formTrv.bien||t.bien===formTrv.bien)).forEach(t=>items.push({d:t.date||"",titre:t.titre,bien:t.bien,montant:(t.facture||{}).montant||0,four:(t.facture||{}).fournisseur||"",k:"t"}));
   DB.equip.filter(e=>!formTrv.bien||e.bien===formTrv.bien).forEach(e=>items.push({d:e.dateMS||"",titre:"Mise en service · "+e.type+(e.marque?" ("+e.marque+")":""),bien:e.bien,montant:e.prix||0,four:"",k:"e"}));
   items.sort((a,b)=>String(b.d).localeCompare(String(a.d)));
   const tot=items.reduce((s,x)=>s+(x.montant||0),0);
@@ -1096,7 +1096,7 @@ function trvHtml(){
   +'<button class="btn g grand" onclick="eqModal(\''+(formTrv.bien||"")+'\')">🔌 Ajouter un équipement</button></div>'
   +(items.length?'<div class="card"><b>Historique des travaux ('+items.length+', total '+eur(tot)+')</b>'
    +items.map(x=>{const b=DB.biens.find(y=>y.id===x.bien);
-    return '<div class="kv"><span>'+(x.k==="e"?"🔌 ":"🔧 ")+fmtD(x.d)+' · '+esc(x.titre)+' · <span style="color:var(--gris);font-size:11px">'+(b?esc(b.nom):"—")+(x.four?" · "+esc(x.four):"")+'</span></span><span><b>'+eur(x.montant||0)+'</b></span></div>'}).join("")
+    return '<div class="kv"><span>'+(x.k==="e"?"🔌 ":"🔧 ")+(x.d?fmtD(x.d):"—")+' · '+esc(x.titre)+' · <span style="color:var(--gris);font-size:11px">'+(b?esc(b.nom):"—")+(x.four?" · "+esc(x.four):"")+'</span></span><span><b>'+eur(x.montant||0)+'</b></span></div>'}).join("")
    +'</div>':'<div class="card"><div style="font-size:12px;color:var(--gris)">Rien encore pour ce logement. Les interventions d\'artisans saisies en dépenses peuvent être importées automatiquement ci-dessus.</div></div>');}
  const eq=DB.equip.filter(e=>!formTrv.bien||e.bien===formTrv.bien).sort((a,b)=>eqPct(b)-eqPct(a));
  return '<button class="ret" onclick="go(\'accueil\')">←</button>'+selT
