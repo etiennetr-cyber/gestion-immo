@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.21.0";
+const VERSION="0.21.1";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -240,7 +240,6 @@ function accueil(){
   <button class="pastille" style="background:#0d9488" onclick="vueAppF()"><span class="ico">🏢</span>Appels fonds${naf?`<small>${naf} à payer</small>`:""}</button>
   <button class="pastille" style="background:#7c3aed" onclick="vueImpots()"><span class="ico">🏛️</span>Impôts<small>déclaration ${anneeImpots}</small></button>
   <button class="pastille" style="background:#0891b2" onclick="vueContacts()"><span class="ico">📇</span>Contacts<small>syndics · entreprises</small></button>
-  <button class="pastille" style="background:#475569" onclick="vueCompte()"><span class="ico">👤</span>Compte<small>bailleur · SCI</small></button>
   <button class="pastille" style="background:#b45309" onclick="vueEsti()"><span class="ico">📈</span>Estimation<small>revente · plus-value</small></button>
   <button class="pastille" style="background:#334155" onclick="vueAdmin()"><span class="ico">⚙️</span>Réglages</button></div>
   <div class="card" style="margin-top:12px;font-size:11px;color:var(--gris)">Base : ${DB.recettes.length} loyers · ${DB.depenses.length} dépenses · ${DB.locations.length} baux · 💾 locale (navigateur) · ${DB.edls.length} EDL. Base alimentable en permanence.</div>`;
@@ -1799,6 +1798,7 @@ function adminHtml(){
  return `<tr><td>${b.nom}</td><td><span class="pill ${b.statut==="Loué"?"ok":b.statut==="Travaux"?"w":"b"}">${b.statut}</span></td>
  <td>${b.loyer?eur(b.loyer+(b.charges||0)):"—"}</td><td class="${bal.n>=0?"pos":"neg"}">${eur(bal.n)}</td><td>${nd}</td></tr>`}).join("");
  return `<button class="ret" onclick="go('accueil')">←</button>
+ <button class="btn g grand" style="margin:6px 0" onclick="vueCompte()">👤 Compte & SCI — identités, utilisateurs, PIN</button>
  <div style="display:flex;gap:18px;flex-wrap:wrap"><div style="flex:2;min-width:340px">
  <div class="card"><b>📊 Vue d'ensemble ${anneeImpots}</b><table><tr><th>Logement</th><th>Statut</th><th>Loyer CC</th><th>Balance</th><th>Dép.</th></tr>${tbl}</table></div>
  <div style="flex:1;min-width:280px">
