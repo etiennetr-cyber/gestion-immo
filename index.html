@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.21.1";
+const VERSION="0.22.0";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -88,7 +88,7 @@ function seed(){
  return{version:VERSION,users:[{nom:"Utilisateur 1",pin:"1234",appareil:"—"},{nom:"Utilisateur 2",pin:"0000",appareil:"—"}],proprio:"le bailleur",
  biens:b.map(x=>({id:x[0],nom:x[1],adresse:x[2],statut:x[3],meuble:x[4]==="meublé",loyer:x[5],charges:x[6],loc:x[7],bail:x[8],revisionIRL:x[9],gerance:""})),
  depenses:[],recettes:[],locataires:[],locations:[],
- travaux:[],edls:[],quittances:[],gerances:[],notes:[]};}
+ travaux:[],equip:[],edls:[],quittances:[],gerances:[],notes:[]};}
 let DB=seed();
 const SYNDICS_SEED=[];
 let user=null,view="accueil",bienId=null,pin="";
@@ -104,6 +104,7 @@ const eur=n=>n.toLocaleString("fr-FR",{style:"currency",currency:"EUR"});
  if(!DB.version){DB=seed();}
  if(!Array.isArray(DB.syndics))DB.syndics=SYNDICS_SEED.map(x=>({...x,contacts:(x.contacts||[]).map(c=>({...c}))}));
  if(!Array.isArray(DB.syndicsDone))DB.syndicsDone=[];
+ if(!Array.isArray(DB.equip))DB.equip=[];
  SYNDICS_SEED.forEach(sx=>{if(!DB.syndicsDone.includes(sx.nom)&&!DB.syndics.some(y=>y.nom===sx.nom))DB.syndics.push({...sx,contacts:(sx.contacts||[]).map(c=>({...c}))});DB.syndicsDone.push(sx.nom);});
  render();
 })();
@@ -1004,14 +1005,110 @@ async function ajtUpload(nom,contenu){const r=await ajtApi("https://content.drop
 function agTrv(i){const t=DB.travaux[i];if(!t)return;const b=DB.biens.find(x=>x.id===t.bien);agCal("🔧 "+t.titre,t.date,"Travail "+(t.etat==="planifie"?"planifié":"réalisé")+" — "+(b?b.nom:""),"");}
 function agEch(i){const l=echeances();const e=l[i];if(e)agCal(e.t,e.d,e.t,"");}
 function agAppel(i){const a=DB.appels[i];if(!a)return;if(!a.limite){toast("Ajoute d\u2019abord une date limite \u00E0 cet appel de fonds (\u270E)");return;}const b=DB.biens.find(x=>x.id===(a.biens||[])[0]);agCal("🏢 "+(a.titre||"Appel de fonds")+" \u2014 "+eur(a.montant||0),a.limite,"Charges syndic \u00E0 payer avant le "+fmtD(a.limite)+(b?" \u2014 "+b.nom:"")+(a.notes?" \u00B7 "+a.notes:""),"");}
-function trvHtml(){return `<button class="ret" onclick="go('accueil')">←</button>
- <div class="card"><b>Travaux</b>
- <label>Logement</label><select id="rb3" onchange="formTrv.bien=this.value;render()"><option value="">Tous les logements</option>${DB.biens.map(b=>`<option value="${b.id}" ${formTrv.bien===b.id?"selected":""}>${b.nom}</option>`).join("")}</select>
- <button class="btn grand" onclick="trvModal('planifie')">🔧 Planifier un travail</button>
- <button class="btn g grand" onclick="trvModal('realise')">✅ Travail réalisé (facture intégrée)</button></div>
- ${DB.travaux.length?`<div class="card"><b>Suivi</b>${DB.travaux.map((t,i)=>({t,i})).filter(o=>!formTrv.bien||o.t.bien===formTrv.bien).sort((a,c)=>(c.t.date||"").localeCompare(a.t.date||"")).map(o=>{const t=o.t,i=o.i;const b=DB.biens.find(x=>x.id===t.bien);
-  return `<div class="kv"><span>${t.etat==="planifie"?"🔧":"✅"} ${t.titre} · ${b?b.nom:"—"} · ${fmtD(t.date)}</span>
-  <span>${t.etat==="planifie"? `<button class="btn" style="padding:4px 8px" onclick="agTrv(${i})">📅</button><button class="btn" style="padding:4px 8px" onclick="recTrv(${i})">🧾 Facture reçue</button>`:`<span class="pill ok">Réalisé</span>`}</span></div>`}).join("")}</div>`:""}`;}
+/* ---- Travaux : Suivi & plan / Historique logements / Électroménager ---- */
+let trvTab="suivi";
+function trvSetTab(x){trvTab=x;render();}
+const EQ_TYPES={"Réfrigérateur":15,"Lave-linge":10,"Lave-vaisselle":10,"Plaque de cuisson":12,"Four":15,"Micro-ondes":8,"Hotte":10,"Congélateur":15,"Chauffe-eau":12,"Climatisation":15,"Chaudière":15,"Radiateur électrique":15,"Volets électriques":15,"Autre":10};
+function eqDuree(t){return EQ_TYPES[t]||10;}
+function eqAgeAns(e){if(!e.dateMS)return 0;return Math.max(0,(Date.now()-new Date(e.dateMS).getTime())/(365.25*24*3600*1000));}
+function eqPct(e){const d=e.duree||eqDuree(e.type);return d?eqAgeAns(e)/d:0;}
+function eqCol(p){return p>=1?"#dc2626":p>=0.7?"#d97706":"#16a34a";}
+function eqMsg(e){if(e.remplace)return '<span style="color:var(--gris);font-size:11px">♻️ remplacé le '+fmtD(e.remplace)+'</span>';
+ const p=eqPct(e),a=eqAgeAns(e),d=e.duree||eqDuree(e.type);
+ return p>=1?'<span style="color:#dc2626;font-size:11px">🔴 À changer ('+a.toFixed(1)+' ans, durée de vie '+d+' ans)</span>'
+ :p>=0.7?'<span style="color:#d97706;font-size:11px">🟡 À surveiller ('+a.toFixed(1)+' ans / '+d+' ans)</span>'
+ :'<span style="color:#16a34a;font-size:11px">✅ '+a.toFixed(1)+' ans / '+d+' ans</span>';}
+let eqIdx=null;
+function eqModal(bid,i){eqIdx=(typeof i==="number")?i:null;const e=(typeof i==="number")?DB.equip[i]||{}:{};
+ openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>🔌 Électroménager / équipement</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
+ +'<label>Logement</label><select id="eq_bid">'+DB.biens.map(x=>'<option value="'+x.id+'"'+((e.bien||bid)===x.id?' selected':'')+'>'+esc(x.nom)+'</option>').join('')+'</select>'
+ +'<label>Type</label><select id="eq_ty">'+Object.keys(EQ_TYPES).map(k=>'<option value="'+k+'"'+(e.type===k?' selected':'')+'>'+k+'</option>').join('')+'</select>'
+ +fld("Marque / modèle",e.marque||"","eq_ma")
+ +fld("Date de mise en service",e.dateMS||"","eq_dt","date")
+ +fld("Prix (€)",e.prix||"","eq_px","number")
+ +fld("Durée de vie estimée (ans)",e.duree||eqDuree(e.type),"eq_du","number")
+ +fld("Remplacé le (optionnel)",e.remplace||"","eq_rp","date")
+ +'<button class="btn g grand" onclick="eqSave()">💾 Enregistrer</button>'
+ +(eqIdx!=null?'<button class="btn r grand" style="margin-top:6px" onclick="eqDel()">🗑 Supprimer</button>':""));}
+function eqSave(){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():""};
+ const o={bien:v("eq_bid"),type:v("eq_ty"),marque:v("eq_ma"),dateMS:v("eq_dt"),prix:parseFloat(v("eq_px").replace(",","."))||0,duree:parseFloat(v("eq_du"))||eqDuree(v("eq_ty")),remplace:v("eq_rp")||null};
+ if(!o.dateMS){toast("Date de mise en service obligatoire");return}
+ if(eqIdx!=null)DB.equip[eqIdx]=o;else DB.equip.push(o);
+ eqIdx=null;save();closeModal();render();toast("Équipement enregistré ✓");}
+function eqDel(){if(eqIdx==null)return;DB.equip.splice(eqIdx,1);eqIdx=null;save();closeModal();render();toast("Équipement supprimé");}
+function eqSeed(){
+ const EXC=/restitution|retenue|remboursement|d[ée]p[ôo]t de garantie|devis|d[ée]tartrage/i;
+ const K=[[/(plaque|table) ?(de )?(cuisson|vitroc[ée]ramique|induction)|vitroc[ée]ramique|induction/i,"Plaque de cuisson"],[/lave[- ]linge/i,"Lave-linge"],[/lave[- ]vaisselle/i,"Lave-vaisselle"],[/\bfours?\b(?!nier)/i,"Four"],[/micro[- ]ondes/i,"Micro-ondes"],[/r[ée]frig[ée]rateur|frigo|\bcombi\b/i,"Réfrigérateur"],[/chauffe[- ]eau|cumulus|ballon/i,"Chauffe-eau"],[/\bclim/i,"Climatisation"],[/cong[ée]lateur/i,"Congélateur"],[/chaudi[èe]re/i,"Chaudière"],[/\bhotte\b/i,"Hotte"]];
+ const dkey=d=>d.bien+"|"+d.date+"|"+d.montant;
+ let added=0;
+ [...DB.depenses].sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))).forEach(d=>{
+  if(!d.date||(d.montant||0)<60)return;
+  const L=String(d.desc||"")+" "+String(d.fournisseur||"");
+  if(EXC.test(L))return;
+  for(const[re,ty]of K){if(!re.test(L))continue;
+   if(DB.equip.some(e=>(e.srcs||[]).indexOf(dkey(d))>=0))break;
+   const ex=DB.equip.find(e=>e.bien===d.bien&&e.type===ty&&!e.remplace&&Math.abs(new Date(d.date)-new Date(e.dateMS))<90*24*3600*1000);
+   if(ex){ex.prix=(ex.prix||0)+(d.montant||0);if(d.date>ex.dateMS)ex.dateMS=d.date;(ex.srcs=ex.srcs||[]).push(dkey(d));}
+   else{DB.equip.push({bien:d.bien,type:ty,marque:"",dateMS:d.date,prix:d.montant,duree:eqDuree(ty),remplace:null,srcs:[dkey(d)]});added++;}
+   break;}});
+ save();render();toast(added?"\u2705 "+added+" appareil(s) rep\u00e9r\u00e9(s) dans les d\u00e9penses \u2014 v\u00e9rifie et compl\u00e8te (marque, dates)":"Aucun nouvel appareil rep\u00e9r\u00e9");}
+const ART_RE=/plombier|bourafei|duo aqua|entreprise|d[ée]pannage|\bTES\b|gaz ?2000|axenergie|kpark|d[ée]sinsectisation|serrurier|serrurerie|menuisier|chauffag|afdb|axeachauffage|moreno|caffin|kapoua|alessis|mousse|literie|confort services|nuisibles|\baho\b/i;
+const MAG_RE=/brico|leroy|castorama|ikea|carrefour|boulanger|\bbut\b|d[ée]p[ôo]t|weldom|amazon|leclerc|monoprix|tati|naturalia|sephora|cdiscount|zeeman|gifi|jumbo|action|casino|casa|cyrillus|redoute|foir|sitram|duralex|cuir center|pressing|fleur|poste|edf|veolia|free|abritel|cic|caisse|foncia|syndic|imp[ôo]t|mairie|rentila|assurance|agence|domicile|leboncoin|particulier|madame|monsieur|sylviane|lilou|m[ée]nage|chavigny|babin|planchais|heiser|dettori|osiris|gravure|gravure|diagnostic|gianni/i;
+function trvImportArt(){
+ const dkey=d=>d.bien+"|"+d.date+"|"+d.montant+"|"+(d.fournisseur||"");
+ const have=new Set(DB.travaux.map(t=>t.depKey).filter(Boolean));
+ let n=0;
+ DB.depenses.forEach(d=>{
+  if(!d.date||have.has(dkey(d)))return;
+  const f=String(d.fournisseur||"");
+  if(MAG_RE.test(f)||!ART_RE.test(f))return;
+  if(/restitution|remboursement|d[ée]p[ôo]t de garantie|devis/i.test(String(d.desc||"")+" "+f))return;
+  if((d.montant||0)<20)return;
+  const titre=(String(d.desc||"").split(/[\n·]/)[0]||"").trim().slice(0,90)||("Intervention "+f);
+  DB.travaux.push({titre:titre,bien:d.bien,etat:"realise",date:d.date,depKey:dkey(d),facture:{date:d.date,montant:d.montant,fournisseur:f}});
+  n++;});
+ save();render();toast(n?"✅ "+n+" intervention(s) d'artisan ajoutée(s) à l'historique":"Aucune nouvelle intervention trouvée");}
+function trvHtml(){
+ const B=DB.biens.find(x=>x.id===formTrv.bien);
+ const selT='<div class="card"><b>🔧 Travaux — '+(B?esc(B.nom):"Tous les logements")+'</b>'
+ +'<label>Logement</label><select id="rb3" onchange="formTrv.bien=this.value;render()"><option value="">Tous les logements</option>'+DB.biens.map(b=>'<option value="'+b.id+'"'+(formTrv.bien===b.id?' selected':'')+'>'+esc(b.nom)+'</option>').join('')+'</select>'
+ +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'
+ +[['suivi','📋 Suivi & plan'],['hist','📜 Historique'],['eq','🔌 Électroménager']].map(t=>'<button class="btn'+(trvTab===t[0]?' g':'')+'" style="flex:1;min-width:100px" onclick="trvSetTab(\''+t[0]+'\')">'+t[1]+'</button>').join('')
+ +'</div></div>';
+ if(trvTab==="suivi"){
+  const pl=DB.travaux.map((t,i)=>({t,i})).filter(o=>o.t.etat!=="realise"&&(!formTrv.bien||o.t.bien===formTrv.bien)).sort((a,c)=>(a.t.date||"").localeCompare(c.t.date||""));
+  return '<button class="ret" onclick="go(\'accueil\')">←</button>'+selT
+  +'<div class="card" style="display:flex;gap:6px;flex-wrap:wrap">'
+  +'<button class="btn grand" onclick="trvModal(\'planifie\')">🔧 Planifier un travail</button>'
+  +'<button class="btn g grand" onclick="trvModal(\'realise\')">✅ Travail réalisé (facture)</button></div>'
+  +(pl.length?'<div class="card"><b>Planifiés</b>'+pl.map(o=>{const t=o.t,i=o.i,b=DB.biens.find(x=>x.id===t.bien);
+    return '<div class="kv"><span>🔧 '+esc(t.titre)+' · '+(b?esc(b.nom):"—")+' · '+fmtD(t.date)+'</span><span><button class="btn" style="padding:4px 8px" onclick="agTrv('+i+')">📅</button><button class="btn" style="padding:4px 8px" onclick="recTrv('+i+')">🧾</button></span></div>'}).join("")+'</div>'
+   :'<div class="card"><div style="font-size:12px;color:var(--gris)">Aucun travail planifié. L\'historique (onglet 📜) liste tout ce qui a été fait.</div></div>');}
+ if(trvTab==="hist"){
+  const items=[];
+  DB.travaux.filter(t=>t.etat==="realise"&&(!formTrv.bien||t.bien===formTrv.bien)).forEach(t=>items.push({d:t.date||"",titre:t.titre,bien:t.bien,montant:(t.facture||{}).montant||0,four:(t.facture||{}).fournisseur||"",k:"t"}));
+  DB.equip.filter(e=>!formTrv.bien||e.bien===formTrv.bien).forEach(e=>items.push({d:e.dateMS||"",titre:"Mise en service · "+e.type+(e.marque?" ("+e.marque+")":""),bien:e.bien,montant:e.prix||0,four:"",k:"e"}));
+  items.sort((a,b)=>String(b.d).localeCompare(String(a.d)));
+  const tot=items.reduce((s,x)=>s+(x.montant||0),0);
+  return '<button class="ret" onclick="go(\'accueil\')">←</button>'+selT
+  +'<div class="card" style="display:flex;gap:6px;flex-wrap:wrap">'
+  +'<button class="btn grand" onclick="trvImportArt()">🔄 Repérer les interventions d\'artisans dans les dépenses</button>'
+  +'<button class="btn g grand" onclick="eqModal(\''+(formTrv.bien||"")+'\')">🔌 Ajouter un équipement</button></div>'
+  +(items.length?'<div class="card"><b>Historique des travaux ('+items.length+', total '+eur(tot)+')</b>'
+   +items.map(x=>{const b=DB.biens.find(y=>y.id===x.bien);
+    return '<div class="kv"><span>'+(x.k==="e"?"🔌 ":"🔧 ")+fmtD(x.d)+' · '+esc(x.titre)+' · <span style="color:var(--gris);font-size:11px">'+(b?esc(b.nom):"—")+(x.four?" · "+esc(x.four):"")+'</span></span><span><b>'+eur(x.montant||0)+'</b></span></div>'}).join("")
+   +'</div>':'<div class="card"><div style="font-size:12px;color:var(--gris)">Rien encore pour ce logement. Les interventions d\'artisans saisies en dépenses peuvent être importées automatiquement ci-dessus.</div></div>');}
+ const eq=DB.equip.filter(e=>!formTrv.bien||e.bien===formTrv.bien).sort((a,b)=>eqPct(b)-eqPct(a));
+ return '<button class="ret" onclick="go(\'accueil\')">←</button>'+selT
+ +'<div class="card" style="display:flex;gap:6px;flex-wrap:wrap">'
+ +'<button class="btn grand" onclick="eqSeed()">📥 Repérer les appareils dans les dépenses</button>'
+ +'<button class="btn g grand" onclick="eqModal(\''+(formTrv.bien||"")+'\')">➕ Ajouter un appareil</button></div>'
+ +'<div class="card"><div style="font-size:11px;color:var(--gris);margin:2px 0 6px">Ancienneté et durée de vie indicatives (moyennes) : les couleurs t\'aident à anticiper les remplacements (🟢 < 70 % de la vie, 🟡 à surveiller, 🔴 à changer).</div>'
+ +(eq.length?eq.map((e,i)=>{const p=Math.min(1,eqPct(e)),b=DB.biens.find(y=>y.id===e.bien),c=eqCol(eqPct(e));
+   return '<div class="kv" style="align-items:center"><span><b>'+(e.type||"Appareil")+(e.marque?" · "+esc(e.marque):"")+'</b><br><span style="font-size:11px;color:var(--gris)">'+(b?esc(b.nom):"—")+' · depuis '+fmtD(e.dateMS)+'</span><br>'+eqMsg(e)
+   +'<div style="background:#e5e7eb;border-radius:4px;height:6px;margin-top:4px;max-width:220px"><div style="width:'+Math.round(p*100)+'%;height:6px;border-radius:4px;background:'+c+'"></div></div></span>'
+   +'<span><button class="btn" style="padding:4px 8px" onclick="eqModal(null,'+i+')">✎</button></span></div>'}).join("")
+  :'<div style="font-size:12px;color:var(--gris)">Aucun appareil suivi. « 📥 Repérer » scanne les dépenses (frigo, lave-linge, chauffe-eau, clim…).</div>')+'</div>';}
 
 /* ---- EDL (photos + signature) ---- */
 let edl=null;
