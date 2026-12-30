@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.22.1";
+const VERSION="0.23.0";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -162,7 +162,7 @@ function depHtml(bid){const b=DB.biens.find(x=>x.id===bid);if(!b||b.statut!=="Lo
  const sujet=String(mo.titre||"").replace(/\{bien\}/g,b.nom);
  h+="<div style='margin-top:6px'><button class='btn' onclick='locForm(\""+bid+"\",\""+l.id+"\")'>✎ Dates de départ / EDL</button> "
  +(l.mail?"<button class='btn g' onclick='"+depAttr(bid,l.mail,sujet,corps)+"'>✉️ Mail récapitulatif + pré-visite</button>":"")
- +" <button class='btn' style='background:#7c3aed' onclick='vueEDL(\""+bid+"\",\"sortant\")'>📷 EDL sortant</button></div>";
+ +" <button class='btn' style='background:#7c3aed' onclick='vueEDL(\""+bid+"\",\"sortant\")'>📷 EDL sortant</button> <button class='btn' onclick='locModal(\""+bid+"\")'>📅 Visites</button></div>";
  h+="<div style='font-size:10px;color:var(--gris);margin-top:6px'>Préavis légal : 1 mois en zone tendue (Toulon) ou 3 mois sinon, à compter de la réception du courrier. Mois entiers dus pendant le préavis ; prorata au jour de la remise des clés si l'EDL a lieu en cours de mois.</div></div>";
  return h;}
 function depAttr(bid,mail,sujet,corps){return ("demLog("+JSON.stringify(String(bid))+","+JSON.stringify("Départ du locataire")+",\"Mail\"),"+"mailTo("+JSON.stringify(String(mail))+","+JSON.stringify(String(sujet))+","+JSON.stringify(String(corps))+")").replace(/'/g,"&#39;");}
@@ -344,12 +344,52 @@ function locModal(bid){
  if(ls.filter(l=>!enp.includes(l)).length)h+='<h3>Historique du logement</h3>'+ls.filter(l=>!enp.includes(l)).map(l=>'<div class="kv"><span>'+esc(l.nom)+'</span><span style="font-weight:400;font-size:11px">'+esc(l.statut||"")+'</span></div>').join("");
  h+='<button class="btn g grand" onclick="locForm(\''+bid+'\',\''+(cur?cur.id:"new")+'\')">✎ '+(cur?"Modifier la fiche":"Créer la fiche")+'</button><button class="btn grand" onclick="locForm(\''+bid+'\',\'new\')">＋ Autre locataire</button>';
  openModal(h);}
+/* ---- Visites de re-location (dès réception du préavis) ---- */
+function visData(l){if(!l.visites)l.visites={dispo:"",prochaine:"",journal:[]};const v=l.visites;if(!Array.isArray(v.journal))v.journal=[];return v;}
+function visJournal(lid,type,note){const l=DB.locataires.find(x=>x.id===lid);if(!l)return;const v=visData(l);
+ v.journal.push({d:new Date().toISOString().slice(0,10),t:type,n:note||""});
+ save();locModal(l.bienId);render();toast("📅 Ajouté au suivi des visites");}
+function visDemande(lid){const l=DB.locataires.find(x=>x.id===lid);if(!l)return;const b=DB.biens.find(x=>x.id===l.bienId);
+ if(!l.mail){toast("⚠️ Pas d'email sur la fiche locataire — complète-la d'abord");return;}
+ const nom=(DB.bailleur&&DB.bailleur.nom)||"";
+ const corps="Bonjour "+(l.nom||"")+",\n\nSuite à votre congé (préavis reçu le "+(l.preavis?fmtD(l.preavis):"—")+", départ prévu le "+(l.depart?fmtD(l.depart):"—")+"), et conformément aux stipulations de votre bail relatives aux visites en vue de la re-location du logement « "+(b?b.nom:"")+" », je vous remercie de m'indiquer vos disponibilités pour organiser les visites jusqu'à votre départ.\n\nDans le respect de votre occupation et de votre tranquillité, les visites se feront sur rendez-vous, dans la limite de 2 heures par jour ouvré (ou selon la clause de votre bail), en votre présence si vous le souhaitez.\n\nMerci de me proposer vos créneaux (jours et horaires) par retour de mail ou par téléphone.\n\nCordialement,\n"+nom;
+ visJournal(lid,"✉️ Demande","Mail de demande de disponibilités envoyé");
+ demLog(l.bienId,"Visites de re-location — "+(l.nom||""),"Mail");
+ mailTo(l.mail,"Visites du logement — "+(b?b.nom:"")+" (fin de bail)",corps);}
+function visModal(lid){const l=DB.locataires.find(x=>x.id===lid);if(!l)return;const v=visData(l);
+ openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>📅 Visites — '+esc(l.nom||"")+'</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
+ +'<label>Disponibilités indiquées par le locataire</label><textarea id="vs_di" rows="3">'+esc(v.dispo)+'</textarea>'
+ +fld("Prochaine visite (date et heure)",v.prochaine,"vs_pr","datetime-local")
+ +fld("Note (réponse reçue, visite effectuée…)","","vs_no")
+ +'<button class="btn g grand" onclick="visSave(\''+lid+'\')">💾 Enregistrer</button>'
+ +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'
+ +'<button class="btn" onclick="visJournal(\''+lid+'\',\'✅ Visite\',\'Visite effectuée\')">✅ Visite effectuée</button>'
+ +(v.prochaine?'<button class="btn" onclick="visAgenda(\''+lid+'\')">📅 Envoyer à l\'agenda</button>':'')
+ +'</div>'
+ +(v.journal.length?'<h3>Journal</h3>'+v.journal.slice().reverse().map(j=>'<div class="kv"><span>'+fmtD(j.d)+' — '+esc(j.t)+(j.n?' : '+esc(j.n):"")+'</span></div>').join(""):"")
+ +'<div style="font-size:10px;color:var(--gris);margin-top:8px">Les visites se font d\'un commun accord avec le locataire (respect de sa jouissance paisible, art. 1719 Code civil). Si ton bail contient une clause de visites (souvent 2 h/jour ouvré), elle s\'applique.</div>');}
+function visSave(lid){const l=DB.locataires.find(x=>x.id===lid);if(!l)return;const v=visData(l);
+ const g=id=>{const e=document.getElementById(id);return e?e.value.trim():""};
+ v.dispo=g("vs_di");v.prochaine=g("vs_pr");
+ const no=g("vs_no");if(no)v.journal.push({d:new Date().toISOString().slice(0,10),t:"📝 Note",n:no});
+ save();locModal(l.bienId);render();toast("Suivi des visites enregistré ✓");}
+function visAgenda(lid){const l=DB.locataires.find(x=>x.id===lid);if(!l)return;const v=visData(l);if(!v.prochaine){toast("Renseigne d'abord la date de la prochaine visite");return;}
+ const b=DB.biens.find(x=>x.id===l.bienId);
+ agCal("📅 Visite "+(b?b.nom:""),v.prochaine.slice(0,10),"Visite de re-location avec "+(l.nom||"")+(v.prochaine.length>10?" à "+v.prochaine.slice(11):""),"");
+ visJournal(lid,"📅 Agenda","Visite envoyée dans l'agenda");}
 function locShow(l){
  const rows=[["Nom",l.nom],["Téléphone",l.tel],["Email",l.mail],["Naissance",l.naissance?fmtD(l.naissance):""],["Entrée",l.entree?fmtD(l.entree):""],["Sortie",l.sortie?fmtD(l.sortie):""],["Garant",l.garant],["Statut",l.statut],["Préavis reçu le",l.preavis?fmtD(l.preavis):""],["Départ prévu",l.depart?fmtD(l.depart):""],["EDL sortant prévu",l.edlDate?fmtD(l.edlDate):""]];
  let h=rows.filter(r=>r[1]).map(r=>'<div class="kv"><span>'+r[0]+'</span><span style="font-weight:400;font-size:12px">'+esc(r[1])+'</span></div>').join("");
  if(l.notes)h+='<div style="font-size:12px;color:var(--gris);margin:6px 0">'+esc(l.notes)+'</div>';
  if(l.tel)h+='<a class="btn g" href="tel:'+String(l.tel).replace(/\s/g,"")+'">📞 Appeler</a>';
  if(l.mail)h+='<a class="btn" href="mailto:'+l.mail+'">✉️ Mailer</a>';
+ if(l.preavis){const v=visData(l);
+  h+='<hr style="border:none;border-top:1px solid #e5e7eb;margin:10px 0"><b>📅 Visites de re-location</b>'
+  +(l.mail?'<button class="btn g" style="margin-top:4px" onclick="visDemande(\''+l.id+'\')">✉️ Demander les disponibilités de visite</button>':'<div style="font-size:11px;color:var(--gris);margin:4px 0">Renseigne l\'email du locataire pour envoyer la demande de visite.</div>')
+  +'<button class="btn" style="margin-top:4px" onclick="visModal(\''+l.id+'\')">✎ Suivi des visites</button>'
+  +(v.dispo?'<div class="kv"><span>Disponibilités</span><span style="font-weight:400;font-size:12px">'+esc(v.dispo)+'</span></div>':'')
+  +(v.prochaine?'<div class="kv"><span>Prochaine visite</span><span>'+esc(v.prochaine.replace("T"," "))+'</span></div>':'')
+  +v.journal.slice(-6).reverse().map(j=>'<div style="font-size:11px;color:var(--gris)">• '+fmtD(j.d)+' — '+esc(j.t)+(j.n?' : '+esc(j.n):"")+'</div>').join("");}
  return h;}
 function locForm(bid,lid){
  const l=lid==="new"?null:DB.locataires.find(x=>x.id===lid);
