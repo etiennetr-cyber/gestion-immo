@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.23.1";
+const VERSION="0.23.2";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -116,6 +116,7 @@ function save(){
 function docPrint(titre){const old=document.title;try{if(titre)document.title=titre;window.print();setTimeout(function(){document.title=old;},1500);}catch(e){window.print();}}
 function toast(m){const t=document.getElementById("toast");t.textContent=m;t.style.display="block";setTimeout(()=>t.style.display="none",2200);}
 function fmtD(s){return new Date(s).toLocaleDateString("fr-FR");}
+function fmtDT(s){if(!s)return "—";const d=new Date(s);if(isNaN(d))return String(s);return d.toLocaleDateString("fr-FR")+(String(s).length>10?" "+String(s).slice(11,16):"");}
 
 const IRL={"2019":{"T1":129.38,"T2":129.72,"T3":129.99,"T4":130.26},"2020":{"T1":130.57,"T2":130.57,"T3":130.59,"T4":130.52},"2021":{"T1":130.69,"T2":131.12,"T3":131.67,"T4":132.62},"2022":{"T1":133.93,"T2":135.84,"T3":136.27,"T4":137.26},"2023":{"T1":138.61,"T2":140.59,"T3":141.03,"T4":142.06},"2024":{"T1":143.46,"T2":145.17,"T3":144.51,"T4":144.64},"2025":{"T1":145.47,"T2":146.68,"T3":145.77,"T4":145.78},"2026":{"T1":146.60,"T2":148.37,"T3":148.06}};
 const IRL_MAJ="T3 2026 = 148,06 (publié le 15/10/2026)";
@@ -342,7 +343,7 @@ function locModal(bid){
  let h='<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">👤 Locataire</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>';
  h+=enp.length?enp.map(l=>locShow(l)+'<button class="btn" style="margin-top:4px" onclick="locForm(\''+bid+'\',\''+l.id+'\')">✎ Modifier cette fiche</button>'+'<button class="btn" style="margin-top:4px" onclick="mdlWrite(\''+bid+'\',\''+l.id+'\')">✉️ Écrire un mail</button>').join('<hr style="border:none;border-top:1px solid #e5e7eb;margin:10px 0">'):'<div style="font-size:13px;color:var(--gris);margin:8px 0">Aucune fiche locataire enregistrée pour ce logement.</div>';
  if(ls.filter(l=>!enp.includes(l)).length)h+='<h3>Historique du logement</h3>'+ls.filter(l=>!enp.includes(l)).map(l=>'<div class="kv"><span>'+esc(l.nom)+'</span><span style="font-weight:400;font-size:11px">'+esc(l.statut||"")+'</span></div>').join("");
- h+='<button class="btn g grand" onclick="locForm(\''+bid+'\',\''+(cur?cur.id:"new")+'\')">✎ '+(cur?"Modifier la fiche":"Créer la fiche")+'</button><button class="btn grand" onclick="locForm(\''+bid+'\',\'new\')">＋ Autre locataire</button>';
+ h+=cur?'<button class="btn grand" onclick="locForm(\''+bid+'\',\'new\')">＋ Ajouter un autre locataire</button>':'<button class="btn g grand" onclick="locForm(\''+bid+'\',\'new\')">✎ Créer la fiche</button>';
  openModal(h);}
 /* ---- Visites de re-location (dès réception du préavis) ---- */
 function visData(l){if(!l.visites)l.visites={dispo:"",prochaine:"",journal:[]};const v=l.visites;if(!Array.isArray(v.journal))v.journal=[];return v;}
@@ -388,7 +389,7 @@ function locShow(l){
   +(l.mail?'<button class="btn g" style="margin-top:4px" onclick="visDemande(\''+l.id+'\')">✉️ Demander les disponibilités de visite</button>':'<div style="font-size:11px;color:var(--gris);margin:4px 0">Renseigne l\'email du locataire pour envoyer la demande de visite.</div>')
   +'<button class="btn" style="margin-top:4px" onclick="visModal(\''+l.id+'\')">✎ Suivi des visites</button>'
   +(v.dispo?'<div class="kv"><span>Disponibilités</span><span style="font-weight:400;font-size:12px">'+esc(v.dispo)+'</span></div>':'')
-  +(v.prochaine?'<div class="kv"><span>Prochaine visite</span><span>'+esc(v.prochaine.replace("T"," "))+'</span></div>':'')
+  +(v.prochaine?'<div class="kv"><span>Prochaine visite</span><span>'+fmtDT(v.prochaine)+'</span></div>':'')
   +v.journal.slice(-6).reverse().map(j=>'<div style="font-size:11px;color:var(--gris)">• '+fmtD(j.d)+' — '+esc(j.t)+(j.n?' : '+esc(j.n):"")+'</div>').join("");}
  return h;}
 function clrBtn(id){return '<button type="button" class="btn" style="padding:2px 12px;margin:-4px 0 10px;font-size:12px" onclick="var e=document.getElementById(\''+id+'\');if(e)e.value=\'\';">✕ Effacer la date</button>';}
@@ -1701,7 +1702,7 @@ function estiHtml(){
  +'<div style="font-size:11px;color:var(--gris);margin:4px 0">Cherche automatiquement les ventes déclarées à la DGFiP pour la commune du logement, ou ajoute des ventes repérées sur app.dvf.etalab.gouv.fr.</div>'
  +'<button class="btn" onclick="dvfAuto(\''+b.id+'\')">🔎 Chercher les ventes DVF</button> <a class="btn gr" href="https://app.dvf.etalab.gouv.fr/" target="_blank">🗺️ Site DVF</a>'
  +'<table style="font-size:11px;margin-top:6px"><tr><th>Date</th><th>Adresse</th><th>m²</th><th>Prix</th><th>€/m²</th><th></th></tr>'
- +ventes.map((v,i)=>'<tr><td>'+esc(v.date)+'</td><td>'+esc(v.adresse||"")+(v.src==="DVF"?' <small style="color:var(--gris)">(DVF)</small>':'')+'</td><td>'+esc(v.surface||"—")+'</td><td><b>'+eur(v.prix)+'</b></td><td>'+(v.surface>0?Math.round(v.prix/v.surface):"—")+'</td><td><button class="btn r" style="padding:1px 6px" onclick="estVenteDel(\''+b.id+'\','+i+')">🗑</button></td></tr>').join("")+'</table>'
+ +ventes.map((v,i)=>'<tr><td>'+(v.date?fmtD(v.date):"—")+'</td><td>'+esc(v.adresse||"")+(v.src==="DVF"?' <small style="color:var(--gris)">(DVF)</small>':'')+'</td><td>'+esc(v.surface||"—")+'</td><td><b>'+eur(v.prix)+'</b></td><td>'+(v.surface>0?Math.round(v.prix/v.surface):"—")+'</td><td><button class="btn r" style="padding:1px 6px" onclick="estVenteDel(\''+b.id+'\','+i+')">🗑</button></td></tr>').join("")+'</table>'
  +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin-top:6px">'
  +'<div style="flex:1;min-width:100px"><label>Date</label><input type="date" id="ev_da"></div>'
  +'<div style="flex:2;min-width:140px"><label>Adresse</label><input id="ev_ad" placeholder="rue · ville"></div>'
@@ -1795,7 +1796,7 @@ function impFiche(b){
  +'<button class="btn g" style="margin-bottom:4px" onclick="impAchatSave(\''+b.id+'\')">💾</button></div>'
  // 2. Locataire
  +'<h3>Étape 2 · Locataire'+(locs.length>1?"s":"")+' de l\u2019année</h3>'
- +(locs.length?locs.map(l=>'<div class="kv"><span>'+esc(l.nom)+(l.statut?" ("+esc(l.statut)+")":"")+(l.entree?" · entré le "+esc(l.entree):"")+'</span><span>'+(l.mail?'<a class="btn" style="padding:2px 8px" href="mailto:'+esc(l.mail)+'">✉️</a>':"")+'</span></div>').join(""):'<div style="font-size:12px;color:var(--gris)">Aucun locataire enregistré.</div>')
+ +(locs.length?locs.map(l=>'<div class="kv"><span>'+esc(l.nom)+(l.statut?" ("+esc(l.statut)+")":"")+(l.entree?" · entré le "+(l.entree?fmtD(l.entree):"—"):"")+'</span><span>'+(l.mail?'<a class="btn" style="padding:2px 8px" href="mailto:'+esc(l.mail)+'">✉️</a>':"")+'</span></div>').join(""):'<div style="font-size:12px;color:var(--gris)">Aucun locataire enregistré.</div>')
  +'<div style="font-size:12px;margin-top:4px">Loyers encaissés '+Y+' : <b>'+eur(recsY.reduce((s,x)=>s+x.montant,0))+'</b> ('+recsY.length+' encaissement(s))</div>'
  // 3. Rubriques
  +'<h3>Étape 3 · Rubriques '+Y+'</h3>'
