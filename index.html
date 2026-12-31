@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.23.0";
+const VERSION="0.23.1";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -391,10 +391,11 @@ function locShow(l){
   +(v.prochaine?'<div class="kv"><span>Prochaine visite</span><span>'+esc(v.prochaine.replace("T"," "))+'</span></div>':'')
   +v.journal.slice(-6).reverse().map(j=>'<div style="font-size:11px;color:var(--gris)">• '+fmtD(j.d)+' — '+esc(j.t)+(j.n?' : '+esc(j.n):"")+'</div>').join("");}
  return h;}
+function clrBtn(id){return '<button type="button" class="btn" style="padding:2px 12px;margin:-4px 0 10px;font-size:12px" onclick="var e=document.getElementById(\''+id+'\');if(e)e.value=\'\';">✕ Effacer la date</button>';}
 function locForm(bid,lid){
  const l=lid==="new"?null:DB.locataires.find(x=>x.id===lid);
  openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>'+(l?"✎ Modifier":"＋ Nouveau")+' locataire</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
- +'<label>Logement</label><select id="lf_bid">'+DB.biens.map(x=>'<option value="'+x.id+'"'+(((l&&l.bienId)||bid)===x.id?' selected':'')+'>'+esc(x.nom)+'</option>').join('')+'</select>'+fld("Nom (NOM Prénom)",l&&l.nom,"lf_nom")+fld("Téléphone",l&&l.tel,"lf_tel")+fld("Email",l&&l.mail,"lf_mail")+fld("Date de naissance",l&&l.naissance,"lf_nai")+fld("Entrée",l&&l.entree,"lf_in","date")+fld("Sortie",l&&l.sortie,"lf_out","date")+fld("Préavis de départ reçu le",l&&l.preavis,"lf_pa","date")+fld("Départ prévu le",l&&l.depart,"lf_dep","date")+fld("Date de l'EDL sortant",l&&l.edlDate,"lf_ed","date")+fld("Garant / caution",l&&l.garant,"lf_gar")+fld("Assurance locataire (date anniversaire)",l&&l.assur,"lf_as","date")+fld("Compagnie d'assurance",l&&l.comp,"lf_cp")+fld("Statut",l&&l.statut,"lf_st")
+ +'<label>Logement</label><select id="lf_bid">'+DB.biens.map(x=>'<option value="'+x.id+'"'+(((l&&l.bienId)||bid)===x.id?' selected':'')+'>'+esc(x.nom)+'</option>').join('')+'</select>'+fld("Nom (NOM Prénom)",l&&l.nom,"lf_nom")+fld("Téléphone",l&&l.tel,"lf_tel")+fld("Email",l&&l.mail,"lf_mail")+fld("Date de naissance",l&&l.naissance,"lf_nai")+clrBtn("lf_nai")+fld("Entrée",l&&l.entree,"lf_in","date")+clrBtn("lf_in")+fld("Sortie",l&&l.sortie,"lf_out","date")+clrBtn("lf_out")+fld("Préavis de départ reçu le",l&&l.preavis,"lf_pa","date")+clrBtn("lf_pa")+fld("Départ prévu le",l&&l.depart,"lf_dep","date")+clrBtn("lf_dep")+fld("Date de l'EDL sortant",l&&l.edlDate,"lf_ed","date")+clrBtn("lf_ed")+fld("Garant / caution",l&&l.garant,"lf_gar")+fld("Assurance locataire (date anniversaire)",l&&l.assur,"lf_as","date")+clrBtn("lf_as")+fld("Compagnie d'assurance",l&&l.comp,"lf_cp")+fld("Statut",l&&l.statut,"lf_st")
  +'<label>Notes</label><textarea id="lf_no" rows="3">'+esc(l&&l.notes)+'</textarea>'
  +'<button class="btn g grand" onclick="locSave(\''+bid+'\',\''+lid+'\')">💾 Enregistrer</button>');}
 function locSave(bid,lid){
