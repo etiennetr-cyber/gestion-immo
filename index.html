@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.24.0";
+const VERSION="0.24.1";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -115,6 +115,7 @@ function save(){
  toast("Enregistré ✓");
  if(DB.dbx&&DB.dbx.auto&&localStorage.getItem("dbx_token")){clearTimeout(window.__dbxT);window.__dbxPend=true;window.__dbxT=setTimeout(function(){window.__dbxAutoCtxt=true;dbxPush();},5000);}}
 function docPrint(titre){const old=document.title;try{if(titre)document.title=titre;window.print();setTimeout(function(){document.title=old;},1500);}catch(e){window.print();}}
+function nomFichierSur(s){return String(s||"").normalize("NFC").replace(/[\\/:*?"<>|\u0000-\u001F]/g,"-").replace(/\s+/g," ").replace(/^[\s.]+|[\s.]+$/g,"").slice(0,180);}
 function toast(m){const t=document.getElementById("toast");t.textContent=m;t.style.display="block";setTimeout(()=>t.style.display="none",2200);}
 function fmtD(s){return new Date(s).toLocaleDateString("fr-FR");}
 function fmtDT(s){if(!s)return "—";const d=new Date(s);if(isNaN(d))return String(s);return d.toLocaleDateString("fr-FR")+(String(s).length>10?" "+String(s).slice(11,16):"");}
@@ -481,6 +482,7 @@ function ficheBien(){
  ${alerteHtml(bienId)}
  <div class="card"><b>${b.nom}</b> <span class="pill ${b.statut==="Loué"?"ok":b.statut==="Travaux"?"w":"b"}">${b.statut}</span> <button class="btn" style="padding:5px 10px;margin:0" onclick="bienModal('${bienId}')">⚙️ Paramètres</button>
   <div class="kv"><span>Adresse</span><span>${b.adresse||"—"}</span></div>
+  <div class="kv"><span>Nom court pour les fichiers</span><span>${esc(nomCourtBien(b))} <button class="btn" style="padding:2px 8px" onclick="bienModal('${bienId}')">✎</button></span></div>
   <div class="kv"><span>Régime fiscal</span><span>${(REGIMES.find(g=>g[0]===regimeOf(b))||[])[1]||"—"}</span></div>
   ${b.loyer?`<div class="kv"><span>Loyer + charges</span><span>${eur(b.loyer+(b.charges||0))} CC</span></div>`:""}
   <div class="kv"><span>Balance ${an}</span><span class="${bal.n>=0?"pos":"neg"}">${eur(bal.n)}</span></div>
@@ -1022,6 +1024,13 @@ function loyerMois(b){if(b.statut!=="Loué"||!b.loyer)return"";
  const quitt=DB.quittances.some(q=>q.bien===b.id&&(q.date||"").slice(0,7)===mm);
  const ml=auj.toLocaleDateString("fr-FR",{month:"short"});
  return "<span style='float:right;font-size:9px;background:"+(paye?"#16a34a":"#d97706")+";color:#fff;border-radius:6px;padding:1px 5px;margin-top:2px;margin-left:4px'>"+(paye?"✓":"⏳")+" "+ml+(quitt?" 🧾":"")+"</span>";}
+function nomCourtBien(b){const court=String((b&&b.nomCourt)||"").trim();if(court)return court;return String((b&&b.nom)||"Logement").split(/\s+-\s+/)[0].trim()||"Logement";}
+function quittanceMois(q){const iso=String(q.date||"").match(/^(\d{4})-(\d{2})/);if(iso)return iso[1]+"-"+iso[2];
+ const txt=String(q.mois||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,""),an=txt.match(/20\d{2}/);
+ const mois=[["janvier","01"],["fevrier","02"],["mars","03"],["avril","04"],["mai","05"],["juin","06"],["juillet","07"],["aout","08"],["septembre","09"],["octobre","10"],["novembre","11"],["decembre","12"]];
+ const m=mois.find(x=>txt.includes(x[0]));return an&&m?an[0]+"-"+m[1]:String(q.mois||"");}
+function quittanceLoc(q,b){const lo=(DB.locataires||[]).find(x=>x.bienId===q.bien&&String(x.statut||"").includes("en place"));return q.loc||(b&&b.loc)||(lo&&lo.nom)||"Locataire";}
+function quittanceNomFichier(q,b){return nomFichierSur(quittanceMois(q)+" - quittance "+nomCourtBien(b)+" - "+quittanceLoc(q,b));}
 let quitIdx=null;
 function voirQuit(i){quitIdx=i;view="quit";render();}
 let recuIdx=null;
@@ -1060,8 +1069,9 @@ function quittance(){const q=DB.quittances[quitIdx==null?DB.quittances.length-1:
  et lui en donne quittance, sous réserve de tous mes droits.
  <div style="font-size:10px;color:#444;margin-top:10px">En cas de congé ou si l'intéressé n'a pas la qualité de locataire, le présent reçu ne constitue pas une quittance de loyer, mais un simple reçu d'indemnité d'occupation (art. 21, loi n° 89-462 du 6 juillet 1989).</div>
  <div style="margin-top:14px">Signature : <b>${esc(baNom)}</b></div></div>
+ <div style="font-size:11px;color:var(--gris);margin:8px 0">Fichier PDF : <b>${esc(quittanceNomFichier(q,b))}.pdf</b></div>
  <button class="btn" onclick="docWordQuit()">📄 Word</button>
- <button class="btn" onclick="docPrint(${JSON.stringify('Quittance '+q.mois+' - '+b.nom)})">🖨️ PDF</button>
+ <button class="btn" onclick="docPrintQuit()">🖨️ PDF</button>
  ${lm?`<button class="btn" onclick="${mailAttr(lm,rpt(mq.titre),rpt(mq.corps))}">✉️ Envoyer par mail</button>`:""}
  <button class="btn gr" onclick="quitIdx=null;go('accueil')">Terminer</button></div>`;}
 function recuHtml(){if(!DB.recus||!DB.recus.length)return '<button class="ret" onclick="go(\'accueil\')">←</button><div class="card">Aucun reçu de dépôt de garantie. Il est généré automatiquement quand tu enregistres une recette de nature « Dépôt de garantie (encaissement) ».</div>';
@@ -2258,7 +2268,10 @@ function geranceSave(bid){const v=id=>{const e=document.getElementById(id);retur
 function geranceDel(bid){const b=DB.biens.find(x=>x.id===bid);DB.gerances=(DB.gerances||[]).filter(x=>x.bien!==bid);if(b)b.gerance="";save();closeModal();render();toast("Gérance arrêtée — retour en gestion directe ✓");}
 function bienModal(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
  openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>⚙️ Paramètres du logement</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
- +fld("Nom du logement",b.nom,"bf_nom")+fld("Adresse",b.adresse,"bf_ad")
+ +fld("Nom du logement",b.nom,"bf_nom")
+ +fld("Nom court pour les fichiers",b.nomCourt||"","bf_nomcourt")
+ +"<div style='font-size:11px;color:var(--gris);margin:-4px 0 8px'>Ex. Marsouin 1. Utilisé dans les quittances : aaaa-mm - quittance Marsouin 1 - Nom Prénom.pdf. Si vide, la première partie du nom du logement est utilisée.</div>"
+ +fld("Adresse",b.adresse,"bf_ad")
  +'<label>Statut</label><select id="bf_st">'+["Loué","À louer","Travaux","Usage perso","Copro"].map(s=>'<option'+(b.statut===s?" selected":"")+'>'+s+'</option>').join("")+'</select>'
  +'<label>Régime fiscal</label><select id="bf_rg">'+REGIMES.map(g=>'<option value="'+g[0]+'"'+(regimeOf(b)===g[0]?" selected":"")+'>'+g[1]+'</option>').join("")+'</select>'
  +fld("Loyer principal HC (€)",b.loyer,"bf_loy","number")+fld("Charges mensuelles (€)",b.charges,"bf_ch","number")
@@ -2266,7 +2279,7 @@ function bienModal(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
  +'<button class="btn" onclick="geranceModal(\''+bid+'\')">🏢 Gérance…</button>'
  +'<button class="btn g grand" onclick="bienSave(\''+bid+'\')">💾 Enregistrer</button>');}
 function bienSave(bid){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};const b=DB.biens.find(x=>x.id===bid);if(!b)return;
- if(v("bf_nom"))b.nom=v("bf_nom");b.adresse=v("bf_ad");
+ if(v("bf_nom"))b.nom=v("bf_nom");b.nomCourt=v("bf_nomcourt");b.adresse=v("bf_ad");
  const st=v("bf_st");if(st)b.statut=st;
  const rg=v("bf_rg");if(rg)b.regime=rg;b.meuble=(rg==="meuble");
  const lo=parseFloat(v("bf_loy").replace(",","."));if(!isNaN(lo))b.loyer=lo;
@@ -2328,21 +2341,22 @@ function pnoHtml(bid){const bn=DB.biens.find(x=>x.id===bid);if(!bn)return"";
  const iso=nd.getFullYear()+"-"+String(nd.getMonth()+1).padStart(2,"0")+"-"+String(nd.getDate()).padStart(2,"0");
  if(jours>30)return "<div class='card' style='background:#f0fdf4'><b>"+tit+" : \u00e0 jour</b><div style='font-size:12px'>Renouvellement le "+fmtD(iso)+" (dans "+jours+" jours)"+det+".</div>"+inp+"</div>";
  return "<div class='card' style='background:#fffbeb'><b>"+tit+" \u00e0 renouveler</b><div style='font-size:12px'>Renouvellement le "+fmtD(iso)+" (dans "+jours+" jours)"+det+" \u2014 r\u00e9ception attendue de l\u2019avis d\u2019\u00e9ch\u00e9ance.</div>"+inp+"</div>";}
-function docWord(nom,corps){
+function docWord(nom,corps,opts){
  const a=document.createElement("a");
  a.href=URL.createObjectURL(new Blob(["\ufeff<html><head><meta charset='UTF-8'></head><body style='font-family:Calibri,Arial,sans-serif'>"+corps+"</body></html>"],{type:"application/msword"}));
- a.download=nom.replace(/[^\w\-]+/g,"_")+".doc";a.click();}
+ a.download=(opts&&opts.nomFichier?nomFichierSur(nom):nom.replace(/[^\w\-]+/g,"_"))+".doc";a.click();}
+function docPrintQuit(){const q=DB.quittances[quitIdx==null?DB.quittances.length-1:quitIdx],b=q&&DB.biens.find(x=>x.id===q.bien);if(q&&b)docPrint(quittanceNomFichier(q,b));}
 function docWordQuit(){
  const q=DB.quittances[quitIdx==null?DB.quittances.length-1:quitIdx],b=DB.biens.find(x=>x.id===q.bien);
  const ba=bailleurCfg(),baNom=ba.nom||DB.proprio||"le bailleur";
- const nomF=(q.date||"").slice(0,7)+" - "+b.nom+" - quittance";
+ const nomF=quittanceNomFichier(q,b);
  const TW='style="border:1px solid #000;padding:4px 10px"';
  const corps=docEntete(baNom,ba,q.loc||"",b.adresse||b.nom,"","Quittance de loyer — "+q.mois)
  +"<p>Je soussigné(e), <b>"+baNom+"</b>, propriétaire du logement situé <b>"+(b.adresse||b.nom)+"</b> ("+b.nom+"),<br>déclare avoir reçu de <b>"+(q.loc||"—")+"</b> la somme de <b>"+eur(q.montant)+"</b>"+((b.loyer||b.charges)?" ("+(b.loyer?eur(b.loyer)+" de loyer principal":"")+(b.charges?(b.loyer?" et ":"")+eur(b.charges)+" de charges":"")+")":"")+",<br>réglée le "+new Date(q.date).toLocaleDateString("fr-FR")+" au titre du loyer et des charges du mois de "+q.mois+", et lui en donne quittance, sous réserve de tous mes droits.</p>"
  +"<table style='border-collapse:collapse;margin:6px 0'><tr><td "+TW+">Loyer principal (HC)</td><td "+TW+">"+(b.loyer?eur(b.loyer):"—")+"</td></tr><tr><td "+TW+">Charges</td><td "+TW+">"+(b.charges?eur(b.charges):"—")+"</td></tr><tr><td "+TW+"><b>Total réglé</b></td><td "+TW+"><b>"+eur(q.montant)+"</b></td></tr></table>"
  +"<p style='font-size:9px'>En cas de congé ou si l'intéressé n'a pas la qualité de locataire, le présent reçu ne constitue pas une quittance de loyer, mais un simple reçu d'indemnité d'occupation (art. 21, loi n° 89-462 du 6 juillet 1989).</p>"
  +"<p>Signature : <b>"+baNom+"</b></p>";
- docWord(nomF,corps);}
+ docWord(nomF,corps,{nomFichier:true});}
 function docWordRecu(){const g=DB.recus[recuIdx==null?DB.recus.length-1:recuIdx],b=DB.biens.find(x=>x.id===g.bien)||{};
  const ba=bailleurCfg(),baNom=ba.nom||DB.proprio||"le bailleur";
  const nomF=(g.date||"").slice(0,7)+" - "+(b.nom||"")+" - recu-depot-de-garantie";
