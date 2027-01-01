@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.24.1";
+const VERSION="0.24.2";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -129,7 +129,7 @@ function revDate(b,rec,t){const d=new Date(b.bail);if(isNaN(d)||!rec)return null
  const pubMois={T1:3,T2:6,T3:9,T4:0}[t],pubAn=rec.y+(t==="T4"?1:0),pub=new Date(pubAn,pubMois,15);
  let effet=new Date(pubAn,mois,jour);if(effet<pub)effet=new Date(pubAn+1,mois,jour);return effet;}
 function revEffet(b,rec,t){const prevue=revDate(b,rec,t);if(!prevue)return null;const auj=new Date();auj.setHours(0,0,0,0);return prevue>auj?prevue:auj;}
-function revAttr(bid,mail,sujet,corps){return ("demLog("+JSON.stringify(String(bid))+","+JSON.stringify("Révision de loyer (IRL)")+",\"Mail\"),"+"mailTo("+JSON.stringify(String(mail))+","+JSON.stringify(String(sujet))+","+JSON.stringify(String(corps))+")").replace(/'/g,"&#39;");}
+function revAttr(bid,mail,sujet,corps){return attrJs("demLog("+JSON.stringify(String(bid))+","+JSON.stringify("Révision de loyer (IRL)")+",\"Mail\"),"+"mailTo("+JSON.stringify(String(mail))+","+JSON.stringify(String(sujet))+","+JSON.stringify(String(corps))+")");}
 function chargesMode(b){return b.chargesMode||((b.charges||0)>0?"a_confirmer":"provisions");}
 function chargesModeTxt(b){return {a_confirmer:"À confirmer · charges non indexées par prudence",provisions:"Provisions avec régularisation · non indexées",forfait:"Forfait révisable si le bail le prévoit · indexé comme le loyer",fixe:"Forfait non révisable · montant inchangé"}[chargesMode(b)]||"À confirmer";}
 function chargesModeOpts(b){const m=chargesMode(b);return [["a_confirmer","À confirmer (non indexées par prudence)"],["provisions","Provisions avec régularisation annuelle (non indexées)"],["forfait","Forfait révisable, si la clause du bail le prévoit (indexé)"],["fixe","Forfait non révisable (inchangé)"]].map(x=>'<option value="'+x[0]+'"'+(m===x[0]?" selected":"")+'>'+x[1]+'</option>').join("");}
@@ -188,7 +188,7 @@ function depHtml(bid){const b=DB.biens.find(x=>x.id===bid);if(!b||b.statut!=="Lo
  +" <button class='btn' style='background:#7c3aed' onclick='vueEDL(\""+bid+"\",\"sortant\")'>📷 EDL sortant</button> <button class='btn' onclick='locModal(\""+bid+"\")'>📅 Visites</button></div>";
  h+="<div style='font-size:10px;color:var(--gris);margin-top:6px'>Préavis légal : 1 mois en zone tendue (Toulon) ou 3 mois sinon, à compter de la réception du courrier. Mois entiers dus pendant le préavis ; prorata au jour de la remise des clés si l'EDL a lieu en cours de mois.</div></div>";
  return h;}
-function depAttr(bid,mail,sujet,corps){return ("demLog("+JSON.stringify(String(bid))+","+JSON.stringify("Départ du locataire")+",\"Mail\"),"+"mailTo("+JSON.stringify(String(mail))+","+JSON.stringify(String(sujet))+","+JSON.stringify(String(corps))+")").replace(/'/g,"&#39;");}
+function depAttr(bid,mail,sujet,corps){return attrJs("demLog("+JSON.stringify(String(bid))+","+JSON.stringify("Départ du locataire")+",\"Mail\"),"+"mailTo("+JSON.stringify(String(mail))+","+JSON.stringify(String(sujet))+","+JSON.stringify(String(corps))+")");}
 function echeances(){
  const auj=new Date(),Y=auj.getFullYear(),out=[];
  DB.biens.filter(b=>b.statut==="Loué"&&b.bail).forEach(b=>{
@@ -868,7 +868,8 @@ function demLog(bid,sujet,canal){if(!DB.demandes)DB.demandes=[];
  else DB.demandes.push({bien:bid,sujet:sujet,canal:canal,date:today,etat:"cours"});
  save();toast("📮 Demande en cours — "+String(canal).toLowerCase()+" du "+fmtD(today));}
 function assurGo(bid,mail,sujet,corps){demLog(bid,"Mise à jour attestation d'assurance","Mail");mailTo(mail,sujet,corps);}
-function mailAttrDem(bid,mail,sujet,corps){return ("assurGo("+JSON.stringify(String(bid))+","+JSON.stringify(String(mail))+","+JSON.stringify(String(sujet))+","+JSON.stringify(String(corps))+")").replace(/'/g,"&#39;");}
+function attrJs(s){return String(s).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/'/g,"&#39;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+function mailAttrDem(bid,mail,sujet,corps){return attrJs("assurGo("+JSON.stringify(String(bid))+","+JSON.stringify(String(mail))+","+JSON.stringify(String(sujet))+","+JSON.stringify(String(corps))+")");}
 function appHtml(bid){const as=(DB.appels||[]).filter(a=>(a.biens||[]).indexOf(bid)>=0);
  let h="<div class='card'><b>🏢 Appels de fonds syndic</b>";
  if(!as.length)h+="<div style='font-size:12px;color:var(--gris)'>Aucun appel de fonds. Enregistre l'appel reçu (un ou plusieurs lots) : l'outil te rappelle de payer et crée les dépenses syndic au moment du paiement.</div>";
@@ -1017,7 +1018,7 @@ function mailModal(corps,mail,sujet){openModal("<div style='display:flex;justify
  +"<div style='font-size:12px;color:var(--gris);margin:6px 0'>L'application mail s'ouvre normalement avec tout ce texte. Si ton application (ex. Mailo) met le texte dans le champ destinataire ou vide le corps : remets l'adresse ci-dessus, puis copie-colle le texte ci-dessous.</div>"
  +"<textarea id='mm_tx' rows='10'>"+esc(corps)+"</textarea>"
  +"<button class='btn g grand' onclick=\"var t=document.getElementById('mm_tx');t.select();try{navigator.clipboard.writeText(t.value)}catch(e){document.execCommand('copy')};toast('Corps copié ✓')\">📋 Copier le texte</button>");}
-function mailAttr(mail,sujet,corps){return ("mailTo("+JSON.stringify(String(mail))+","+JSON.stringify(String(sujet))+","+JSON.stringify(String(corps))+")").replace(/'/g,"&#39;");}
+function mailAttr(mail,sujet,corps){return attrJs("mailTo("+JSON.stringify(String(mail))+","+JSON.stringify(String(sujet))+","+JSON.stringify(String(corps))+")");}
 function loyerMois(b){if(b.statut!=="Loué"||!b.loyer)return"";
  const auj=new Date(),mm=auj.getFullYear()+"-"+String(auj.getMonth()+1).padStart(2,"0");
  const paye=DB.recettes.some(rc=>rc.bien===b.id&&(rc.date||"").slice(0,7)===mm);
@@ -2270,7 +2271,7 @@ function bienModal(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
  openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>⚙️ Paramètres du logement</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
  +fld("Nom du logement",b.nom,"bf_nom")
  +fld("Nom court pour les fichiers",b.nomCourt||"","bf_nomcourt")
- +"<div style='font-size:11px;color:var(--gris);margin:-4px 0 8px'>Ex. Marsouin 1. Utilisé dans les quittances : aaaa-mm - quittance Marsouin 1 - Nom Prénom.pdf. Si vide, la première partie du nom du logement est utilisée.</div>"
+ +"<div style='font-size:11px;color:var(--gris);margin:-4px 0 8px'>Ex. T2 Centre. Utilisé dans les quittances : aaaa-mm - quittance T2 Centre - Nom Prénom.pdf. Si vide, la première partie du nom du logement est utilisée.</div>"
  +fld("Adresse",b.adresse,"bf_ad")
  +'<label>Statut</label><select id="bf_st">'+["Loué","À louer","Travaux","Usage perso","Copro"].map(s=>'<option'+(b.statut===s?" selected":"")+'>'+s+'</option>').join("")+'</select>'
  +'<label>Régime fiscal</label><select id="bf_rg">'+REGIMES.map(g=>'<option value="'+g[0]+'"'+(regimeOf(b)===g[0]?" selected":"")+'>'+g[1]+'</option>').join("")+'</select>'
