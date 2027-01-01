@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.23.2";
+const VERSION="0.24.0";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -88,7 +88,7 @@ function seed(){
  return{version:VERSION,users:[{nom:"Utilisateur 1",pin:"1234",appareil:"—"},{nom:"Utilisateur 2",pin:"0000",appareil:"—"}],proprio:"le bailleur",
  biens:b.map(x=>({id:x[0],nom:x[1],adresse:x[2],statut:x[3],meuble:x[4]==="meublé",loyer:x[5],charges:x[6],loc:x[7],bail:x[8],revisionIRL:x[9],gerance:""})),
  depenses:[],recettes:[],locataires:[],locations:[],
- travaux:[],equip:[],edls:[],quittances:[],gerances:[],notes:[]};}
+ travaux:[],equip:[],edls:[],quittances:[],gerances:[],notes:[],reguls:[]};}
 let DB=seed();
 const SYNDICS_SEED=[];
 let user=null,view="accueil",bienId=null,pin="";
@@ -105,6 +105,7 @@ const eur=n=>n.toLocaleString("fr-FR",{style:"currency",currency:"EUR"});
  if(!Array.isArray(DB.syndics))DB.syndics=SYNDICS_SEED.map(x=>({...x,contacts:(x.contacts||[]).map(c=>({...c}))}));
  if(!Array.isArray(DB.syndicsDone))DB.syndicsDone=[];
  if(!Array.isArray(DB.equip))DB.equip=[];
+ if(!Array.isArray(DB.reguls))DB.reguls=[];
  SYNDICS_SEED.forEach(sx=>{if(!DB.syndicsDone.includes(sx.nom)&&!DB.syndics.some(y=>y.nom===sx.nom))DB.syndics.push({...sx,contacts:(sx.contacts||[]).map(c=>({...c}))});DB.syndicsDone.push(sx.nom);});
  render();
 })();
@@ -122,30 +123,50 @@ const IRL={"2019":{"T1":129.38,"T2":129.72,"T3":129.99,"T4":130.26},"2020":{"T1"
 const IRL_MAJ="T3 2026 = 148,06 (publié le 15/10/2026)";
 function irlGet(lab){const m=String(lab||"").match(/T([1-4])\D*(\d{4})/);return m?((IRL[m[2]]||{})["T"+m[1]]):null;}
 function irlRecent(t){for(let y=new Date().getFullYear();y>=2019;y--){const v=(IRL[y]||{})[t];if(v)return {y:y,v:v};}return null;}
-function revDate(b){const d=new Date(b.bail);const auj=new Date();let nd=new Date(auj.getFullYear(),d.getMonth(),d.getDate());if(nd<auj)nd=new Date(auj.getFullYear()+1,d.getMonth(),d.getDate());return nd;}
+function revDate(b,rec,t){const d=new Date(b.bail);if(isNaN(d)||!rec)return null;let mois=d.getMonth(),jour=d.getDate();
+ if(/chaque\s+1er\s+mars/i.test(String(b.revisionIRL||""))){mois=2;jour=1;}
+ const pubMois={T1:3,T2:6,T3:9,T4:0}[t],pubAn=rec.y+(t==="T4"?1:0),pub=new Date(pubAn,pubMois,15);
+ let effet=new Date(pubAn,mois,jour);if(effet<pub)effet=new Date(pubAn+1,mois,jour);return effet;}
+function revEffet(b,rec,t){const prevue=revDate(b,rec,t);if(!prevue)return null;const auj=new Date();auj.setHours(0,0,0,0);return prevue>auj?prevue:auj;}
 function revAttr(bid,mail,sujet,corps){return ("demLog("+JSON.stringify(String(bid))+","+JSON.stringify("Révision de loyer (IRL)")+",\"Mail\"),"+"mailTo("+JSON.stringify(String(mail))+","+JSON.stringify(String(sujet))+","+JSON.stringify(String(corps))+")").replace(/'/g,"&#39;");}
-function revHtml(bid){const b=DB.biens.find(x=>x.id===bid);if(!b||!b.bail||!b.loyer||!b.revisionIRL||b.revisionIRL==="ILAT")return "";
- const m=String(b.revisionIRL).match(/T([1-4])/);if(!m)return "";
- const t="T"+m[1];const rec=irlRecent(t);if(!rec)return "";
- const pre=(IRL[String(rec.y-1)]||{})[t];if(!pre)return "";
- const nv=Math.round(b.loyer*rec.v/pre*100)/100;const pct=Math.round((rec.v/pre-1)*10000)/100;
+function chargesMode(b){return b.chargesMode||((b.charges||0)>0?"a_confirmer":"provisions");}
+function chargesModeTxt(b){return {a_confirmer:"À confirmer · charges non indexées par prudence",provisions:"Provisions avec régularisation · non indexées",forfait:"Forfait révisable si le bail le prévoit · indexé comme le loyer",fixe:"Forfait non révisable · montant inchangé"}[chargesMode(b)]||"À confirmer";}
+function chargesModeOpts(b){const m=chargesMode(b);return [["a_confirmer","À confirmer (non indexées par prudence)"],["provisions","Provisions avec régularisation annuelle (non indexées)"],["forfait","Forfait révisable, si la clause du bail le prévoit (indexé)"],["fixe","Forfait non révisable (inchangé)"]].map(x=>'<option value="'+x[0]+'"'+(m===x[0]?" selected":"")+'>'+x[1]+'</option>').join("");}
+function revCalc(bid){const b=DB.biens.find(x=>x.id===bid);if(!b||!b.bail||!b.loyer||!b.revisionIRL||b.revisionIRL==="ILAT")return null;
+ const m=String(b.revisionIRL).match(/T([1-4])/);if(!m)return null;const t="T"+m[1],rec=irlRecent(t);if(!rec)return null;
+ const pre=(IRL[String(rec.y-1)]||{})[t];if(!pre)return null;const r2=n=>Math.round((n+Number.EPSILON)*100)/100;
+ const ancHC=r2(+b.loyer||0),ancCh=r2(+b.charges||0),mode=chargesMode(b);
+ const nvHC=r2(ancHC*rec.v/pre),nvCh=mode==="forfait"?r2(ancCh*rec.v/pre):ancCh;
+ return {b,t,rec,pre,mode,ancHC,ancCh,ancCC:r2(ancHC+ancCh),nvHC,nvCh,nvCC:r2(nvHC+nvCh),pct:r2((rec.v/pre-1)*100)};}
+function revHtml(bid){const c=revCalc(bid);if(!c)return "";const b=c.b,rec=c.rec,pre=c.pre;
  const loc=DB.locataires.filter(x=>x.bienId===bid).find(x=>String(x.statut||"").includes("en place"));
- const mo=getModele("revision");
- const fr=n=>String(n).replace(".",",");
- const corps=String(mo.corps||"").replace(/\{loc\}/g,loc?(loc.nom||""):"").replace(/\{bien\}/g,b.nom).replace(/\{ref\}/g,String(b.revisionIRL)).replace(/\{ancien\}/g,eur(b.loyer)).replace(/\{nouveau\}/g,eur(nv)).replace(/\{pct\}/g,fr(pct)+" %").replace(/\{irl\}/g,fr(rec.v)).replace(/\{irlav\}/g,fr(pre)).replace(/\{date\}/g,fmtD(revDate(b)));
+ const mo=getModele("revision"),fr=n=>String(n).replace(".",",");
+ let modeCorps=String(mo.corps||"");
+ if(modeCorps.indexOf("{ancienCC}")<0)modeCorps+="\n\nLe total mensuel charges comprises passe de {ancienCC} à {nouveauCC} (charges : {ancienCharges} → {nouveauCharges}).";
+ const reps={loc:loc?(loc.nom||""):"",bien:b.nom,ref:String(b.revisionIRL),ancien:eur(c.ancHC),nouveau:eur(c.nvHC),ancienCharges:eur(c.ancCh),nouveauCharges:eur(c.nvCh),ancienCC:eur(c.ancCC),nouveauCC:eur(c.nvCC),modeCharges:chargesModeTxt(b),pct:fr(c.pct)+" %",irl:fr(rec.v),irlav:fr(pre),date:fmtD(revEffet(b,rec,c.t))};
+ let corps=modeCorps;Object.keys(reps).forEach(k=>{corps=corps.replace(new RegExp("\\{"+k+"\\}","g"),reps[k]);});
  const sujet=String(mo.titre||"Révision de loyer").replace(/\{bien\}/g,b.nom);
- const btn=loc&&loc.mail?"<button class='btn' style='margin-top:6px' onclick='"+revAttr(bid,loc.mail,sujet,corps)+"'>✉️ Générer le courrier (modèle « "+esc(mo.titre)+" »)</button>":"<div style='font-size:12px;color:#b91c1c'>⚠️ Pas d'email pour le locataire — complète sa fiche.</div>";
+ const btn=loc&&loc.mail?"<button class='btn' style='margin-top:6px' onclick='"+revAttr(bid,loc.mail,sujet,corps)+"'>✉️ Générer le courrier (modèle « "+esc(mo.titre)+" »)</button>":"<div style='font-size:12px;color:#b91c1c'>⚠️ Pas d'email pour le locataire · complète sa fiche.</div>";
+ const deja=b.revisionAppliquee&&+b.revisionAppliquee.irlAn===+rec.y;
  return "<div class='card'><b>📈 Révision de loyer (IRL "+esc(String(b.revisionIRL))+")</b>"
- +"<div class='kv'><span>Loyer actuel HC</span><span>"+eur(b.loyer)+"</span></div>"
- +"<div class='kv'><span>IRL "+t+" "+rec.y+" / "+t+" "+(rec.y-1)+"</span><span>"+fr(rec.v)+" / "+fr(pre)+"</span></div>"
- +"<div class='kv'><span>Variation</span><span>"+fr(pct)+" %</span></div>"
- +"<div class='kv'><span><b>Nouveau loyer HC</b></span><span><b>"+eur(nv)+"</b></span></div>"
- +"<div style='font-size:12px;color:var(--gris)'>Prise d'effet à la date anniversaire du bail : "+fmtD(revDate(b))+"</div>"
- +btn+" <button class='btn g' style='margin-top:6px' onclick='revApply(\""+bid+"\","+nv+")'>✅ Appliquer "+eur(nv)+"</button>"
- +"<div style='font-size:10px;color:var(--gris);margin-top:6px'>Dernier IRL connu : "+IRL_MAJ+" · <a href='https://www.service-public.gouv.fr/particuliers/vosdroits/F13723' target='_blank'>Vérifier sur service-public.fr</a> · Tableau IRL intégré (métropole), mis à jour à chaque version de l'outil.</div></div>";}
-function revApply(bid,nv){const b=DB.biens.find(x=>x.id===bid);if(!b||!nv)return;
- if(!confirm("Appliquer le nouveau loyer "+eur(nv)+" HC à partir de maintenant ?"))return;
- b.loyer=nv;save();render();toast("Loyer révisé : "+eur(nv)+" HC ✓");}
+ +"<div class='kv'><span>Ancien loyer HC</span><span>"+eur(c.ancHC)+"</span></div>"
+ +"<div class='kv'><span>Charges actuelles</span><span>"+eur(c.ancCh)+"</span></div>"
+ +"<div class='kv'><span><b>Ancien total CC</b></span><span><b>"+eur(c.ancCC)+"</b></span></div>"
+ +"<div class='kv'><span>IRL "+c.t+" "+rec.y+" / "+c.t+" "+(rec.y-1)+"</span><span>"+fr(rec.v)+" / "+fr(pre)+"</span></div>"
+ +"<div class='kv'><span>Variation</span><span>"+fr(c.pct)+" %</span></div>"
+ +"<div class='kv'><span>Nouveau loyer HC</span><span><b>"+eur(c.nvHC)+"</b></span></div>"
+ +"<div class='kv'><span>Nouvelles charges</span><span><b>"+eur(c.nvCh)+"</b></span></div>"
+ +"<div class='kv' style='background:#f0fdf4'><span><b>Nouveau total CC</b></span><span><b>"+eur(c.nvCC)+"</b></span></div>"
+ +"<div style='font-size:12px;color:var(--gris);margin:6px 0'><b>Charges :</b> "+esc(chargesModeTxt(b))+". Révision prévue au bail : "+fmtD(revDate(b,rec,c.t))+" · prise d'effet si la demande est faite aujourd'hui : "+fmtD(revEffet(b,rec,c.t))+"."+(c.mode==="a_confirmer"?" <span style='color:#b45309'>À confirmer dans ⚙️ Paramètres du logement.</span>":"")+"</div>"
+ +(!deja&&revDate(b,rec,c.t)<new Date()?"<div style='color:#b45309;font-size:12px;margin-top:6px'>⚠️ Date prévue passée : le nouveau loyer s’applique au jour de la demande, sans rétroactivité. Vérifiez aussi que le loyer actuel ne l’intègre pas déjà.</div>":"")
+ +btn+(deja?"<div style='color:var(--vert);font-size:12px;margin-top:6px'>✓ Révision IRL "+c.t+" "+rec.y+" déjà appliquée"+(b.revisionAppliquee.date?" le "+fmtD(b.revisionAppliquee.date):"")+".</div>":" <button class='btn g' style='margin-top:6px' onclick='revApply(\""+bid+"\")'>✅ Appliquer "+eur(c.nvHC)+" HC + "+eur(c.nvCh)+" charges = "+eur(c.nvCC)+" CC</button>")
+ +"<div style='font-size:10px;color:var(--gris);margin-top:6px'>L'IRL s'applique au loyer HC. Seules des charges forfaitaires révisables prévues au bail sont indexées ; les provisions sont régularisées séparément. Dernier IRL connu : "+IRL_MAJ+" · <a href='https://www.service-public.fr/particuliers/vosdroits/F13723' target='_blank'>Vérifier sur service-public.fr</a>.</div></div>";}
+function revApply(bid){const c=revCalc(bid);if(!c)return;const b=c.b;
+ if(b.revisionAppliquee&&+b.revisionAppliquee.irlAn===+c.rec.y){toast("Cette révision IRL est déjà appliquée");return;}
+ const msg="Appliquer la révision ?\n\nLoyer HC : "+eur(c.ancHC)+" → "+eur(c.nvHC)+"\nCharges : "+eur(c.ancCh)+" → "+eur(c.nvCh)+"\nTotal CC : "+eur(c.ancCC)+" → "+eur(c.nvCC)+"\nRévision prévue au bail : "+fmtD(revDate(b,c.rec,c.t))+"\nPrise d'effet si appliquée aujourd'hui : "+fmtD(revEffet(b,c.rec,c.t))+"\n\n"+chargesModeTxt(b)+(c.mode==="a_confirmer"?"\n\nLes charges restent inchangées tant que leur mode n'est pas confirmé.":"")+(revDate(b,c.rec,c.t)<new Date()?"\n\n⚠️ Date prévue passée : application au jour de la demande, sans rétroactivité. Vérifiez que le loyer actuel ne l’intègre pas déjà.":"");
+ if(!confirm(msg))return;b.loyer=c.nvHC;if(c.mode==="forfait")b.charges=c.nvCh;
+ b.revisionAppliquee={irlAn:c.rec.y,irl:c.t,prevue:revDate(b,c.rec,c.t).toISOString().slice(0,10),effet:revEffet(b,c.rec,c.t).toISOString().slice(0,10),date:new Date().toISOString().slice(0,10),ancienHC:c.ancHC,nouveauHC:c.nvHC,ancienCharges:c.ancCh,nouvellesCharges:c.nvCh,ancienCC:c.ancCC,nouveauCC:c.nvCC};
+ save();render();toast("Révision appliquée : "+eur(c.nvHC)+" HC + "+eur(c.nvCh)+" charges = "+eur(c.nvCC)+" CC ✓");}
 function depHtml(bid){const b=DB.biens.find(x=>x.id===bid);if(!b||b.statut!=="Loué")return "";
  const l=DB.locataires.filter(x=>x.bienId===bid).find(x=>String(x.statut||"").includes("en place"));if(!l)return "";
  if(!l.preavis&&!l.depart&&!l.edlDate)return "";
@@ -240,6 +261,7 @@ function accueil(){
   <button class="pastille" style="background:var(--vert)" onclick="vueRec()"><span class="ico">➕</span>Recette</button>
   <button class="pastille" style="background:var(--orange)" onclick="vueTrv()"><span class="ico">🔧</span>Travaux</button>
   <button class="pastille" style="background:#0d9488" onclick="vueAppF()"><span class="ico">🏢</span>Appels fonds${naf?`<small>${naf} à payer</small>`:""}</button>
+  <button class="pastille" style="background:#476582" onclick="vueRegul()"><span class="ico">🧾</span>Régul. charges<small>dépenses · provisions · solde</small></button>
   <button class="pastille" style="background:#7c3aed" onclick="vueImpots()"><span class="ico">🏛️</span>Impôts<small>déclaration ${anneeImpots}</small></button>
   <button class="pastille" style="background:#0891b2" onclick="vueContacts()"><span class="ico">📇</span>Contacts<small>syndics · entreprises</small></button>
   <button class="pastille" style="background:#b45309" onclick="vueEsti()"><span class="ico">📈</span>Estimation<small>revente · plus-value</small></button>
@@ -488,6 +510,7 @@ function ficheBien(){
   <button class="btn o" onclick="vueDep('${bienId}')">➖ Dépense ici</button>
   <button class="btn g" onclick="vueRec('${bienId}')">➕ Recette ici</button>
   <button class="btn gr" onclick="vueTrv('${bienId}')">🔧 Travaux</button>
+  <button class="btn" style="background:#476582" onclick="vueRegul('${bienId}')">🧾 Régularisation des charges</button>
   <button class="btn" onclick="docWordBail('${bienId}')">📄 Bail (trame Word)</button>
   <button class="btn" onclick="avenantModal('${bienId}')">📝 Avenant (trame Word)</button>
   <button class="btn gr" onclick="view='edlref';render()">${b.edlRef?"📖 EDL entrant de référence (déroulé)":"📖 Enregistrer l'EDL entrant de référence"}</button>
@@ -543,7 +566,7 @@ function formRecHtml(){const b0=DB.biens.find(x=>x.id===formDep.bien)||DB.biens.
  var NATS=["Loyer","Dépôt de garantie (encaissement) — non imposable","213 · Remboursement charges / trop-perçu","211 · Indemnité assurance (perte de loyer)","Subvention / aide","Autre recette"];
  var nOp=NATS.map(function(n){return "<option"+(n==="Loyer"?" selected":"")+">"+n+"</option>";}).join("");
  var bOp=DB.biens.map(function(b){return "<option value=\'"+b.id+"\'"+(b0.id===b.id?" selected":"")+">"+esc(b.nom)+(b.loc?" — "+esc(b.loc):"")+"</option>";}).join("");
- return "<button class=\'ret\' onclick=\'go(\"accueil\")\'>←</button>\n <div class=\'card\'><b>Recette</b>\n <label>Nature de la recette</label><select id=\'rc_nb\' onchange=\'rcNbCalc()\'>"+nOp+"</select>\n <label>Logement</label><select id=\'rb2\' onchange=\'recCalc()\'>"+bOp+"</select>\n <div id=\'rc_loyer\'>\n <div class=\'kv\'><span>Loyer principal (HC)</span><span id=\'rc_l\' style=\'font-weight:400\'>"+(b0.loyer?eur(b0.loyer):"—")+"</span></div>\n <div class=\'kv\'><span>Provisions pour charges</span><span id=\'rc_c\' style=\'font-weight:400\'>"+(b0.charges?eur(b0.charges):"—")+"</span></div>\n <div class=\'kv\'><span><b>Total à encaisser</b></span><span id=\'rc_t\' style=\'font-weight:700;color:var(--vert)\'>"+(b0.loyer?eur((b0.loyer||0)+(b0.charges||0)):"—")+"</span></div></div>\n <div id=\'rc_autre\' style=\'display:none\'><label>Montant encaissé (€)</label><input id=\'rc_mo\' placeholder=\'ex. 800\'></div>\n <label>Date du paiement</label>\n  <input type=\'date\' value=\'"+(formDep.date||"")+"\' onchange=\'formDep.date=this.value\'>\n  <button class=\'btn g grand\' onclick=\'saveRec()\'>💾 Enregistrer</button>\n  <div style=\'font-size:11px;color:var(--gris);margin-top:6px\'>Nature « Loyer » : loyer CC + quittance automatique. Autres natures : montant libre, sans quittance.</div></div>";}
+ return "<button class=\'ret\' onclick=\'go(\"accueil\")\'>←</button>\n <div class=\'card\'><b>Recette</b>\n <label>Nature de la recette</label><select id=\'rc_nb\' onchange=\'rcNbCalc()\'>"+nOp+"</select>\n <label>Logement</label><select id=\'rb2\' onchange=\'recCalc()\'>"+bOp+"</select>\n <div id=\'rc_loyer\'>\n <div class=\'kv\'><span>Loyer principal (HC)</span><span id=\'rc_l\' style=\'font-weight:400\'>"+(b0.loyer?eur(b0.loyer):"—")+"</span></div>\n <div class=\'kv\'><span>Charges</span><span id=\'rc_c\' style=\'font-weight:400\'>"+(b0.charges?eur(b0.charges):"—")+"</span></div>\n <div class=\'kv\'><span><b>Total à encaisser</b></span><span id=\'rc_t\' style=\'font-weight:700;color:var(--vert)\'>"+(b0.loyer?eur((b0.loyer||0)+(b0.charges||0)):"—")+"</span></div></div>\n <div id=\'rc_autre\' style=\'display:none\'><label>Montant encaissé (€)</label><input id=\'rc_mo\' placeholder=\'ex. 800\'></div>\n <label>Date du paiement</label>\n  <input type=\'date\' value=\'"+(formDep.date||"")+"\' onchange=\'formDep.date=this.value\'>\n  <button class=\'btn g grand\' onclick=\'saveRec()\'>💾 Enregistrer</button>\n  <div style=\'font-size:11px;color:var(--gris);margin-top:6px\'>Nature « Loyer » : loyer CC + quittance automatique. Autres natures : montant libre, sans quittance.</div></div>";}
 function rcNbCalc(){var nb=document.getElementById("rc_nb"),lo=document.getElementById("rc_loyer"),au=document.getElementById("rc_autre");if(!nb)return;if(lo)lo.style.display=nb.value==="Loyer"?"block":"none";if(au)au.style.display=nb.value==="Loyer"?"none":"block";}
 function recCalc(){const sel=document.getElementById("rb2");if(!sel)return;const b=DB.biens.find(x=>x.id===sel.value);if(!b)return;
  const l=document.getElementById("rc_l"),c=document.getElementById("rc_c"),t=document.getElementById("rc_t");
@@ -890,6 +913,98 @@ function appelPaye(i){const a=DB.appels[i];if(!a)return;
 function appelDel(i){if(!confirm("Supprimer cet appel de fonds ?"))return;DB.appels.splice(i,1);save();closeModal();render();toast("Appel de fonds supprimé");}
 
 
+
+/* ---- Régularisation annuelle des charges locatives ---- */
+let regulFil="",regulId=null,regulDraft=null,regulLineDraft=null,regulLineIndex=-1;
+function vueRegul(bid){view="regul";regulFil=bid||"";regulId=null;if(!Array.isArray(DB.reguls))DB.reguls=[];render();}
+function regulById(id){return (DB.reguls||[]).find(x=>x.id===id);}
+function regulBien(r){return DB.biens.find(x=>x.id===r.bien)||{nom:"Logement supprimé",adresse:""};}
+function regulLoc(r){return DB.locataires.find(x=>x.bienId===r.bien&&x.nom===r.loc)||DB.locataires.filter(x=>x.bienId===r.bien).find(x=>String(x.statut||"").includes("en place"))||{};}
+function regulTotaux(r){const r2=n=>Math.round((n+Number.EPSILON)*100)/100;let dep=0,prov=0,nonrec=0;
+ (r.lignes||[]).forEach(l=>{const m=+l.montant||0;if(l.type==="provision")prov+=m;else if(l.type==="nonrecup"||l.recup===false)nonrec+=m;else dep+=m;});
+ dep=r2(dep);prov=r2(prov);nonrec=r2(nonrec);return{dep,prov,nonrec,solde:r2(dep-prov)};}
+function regulSoldeTxt(v){return v>0.004?"Complément à demander au locataire":v<-0.004?"Trop-perçu à restituer au locataire":"Compte soldé";}
+function regulOpen(id){if(!regulById(id))return;regulId=id;view="reguldetail";render();}
+function regulsHtml(){if(!Array.isArray(DB.reguls))DB.reguls=[];
+ const list=DB.reguls.filter(r=>!regulFil||r.bien===regulFil).slice().sort((a,b)=>String(b.fin).localeCompare(String(a.fin)));
+ let h="<button class='ret' onclick=\"go('accueil')\">←</button><h2>🧾 Régularisation des charges</h2>";
+ h+="<div class='card' style='font-size:12px;color:var(--gris)'>Pour chaque période et logement : saisis les <b>dépenses payées par le bailleur</b> en indiquant uniquement la <b>part locataire récupérable</b>, puis les <b>provisions déjà encaissées</b>. Solde = charges récupérables − provisions. Les travaux, fonds de travaux et dépenses non récupérables restent hors calcul. Ce module ne crée aucune écriture comptable en double.</div>";
+ h+="<div class='card'><label>Filtrer par logement</label><select onchange=\"regulFil=this.value;render()\"><option value=\"\">· Tous les logements ·</option>"+DB.biens.map(b=>'<option value="'+b.id+'"'+(regulFil===b.id?" selected":"")+">"+esc(b.nom)+"</option>").join("")+"</select>";
+ h+="<button class='btn g grand' onclick=\"regulEdit(null)\">＋ Nouvelle régularisation</button></div>";
+ h+="<div class='card'>"+(list.length?list.map(r=>{const t=regulTotaux(r),b=regulBien(r);return "<div class='kv'><span><b>"+esc(b.nom)+"</b><br>"+fmtD(r.debut)+" → "+fmtD(r.fin)+"<br><small style='font-weight:400;color:var(--gris)'>"+esc(r.loc||"Locataire à préciser")+" · "+(r.lignes||[]).length+" ligne(s)</small></span><span style='text-align:right'><b>"+eur(t.solde)+"</b><br><small>"+regulSoldeTxt(t.solde)+"</small><br><button class='btn' style='padding:2px 8px' onclick=\"regulOpen('"+r.id+"')\">Ouvrir</button> <button class='btn' style='padding:2px 8px' onclick=\"regulEdit('"+r.id+"')\">✎</button></span></div>";}).join(""):"<div style='font-size:12px;color:var(--gris)'>Aucune régularisation pour ce filtre.</div>")+"</div>";
+ return h;}
+function regulEdit(id){const old=id?regulById(id):null;if(id&&!old)return;const y=new Date().getFullYear()-1,b=DB.biens.find(x=>x.id===regulFil)||DB.biens[0]||{};
+ regulDraft=old?JSON.parse(JSON.stringify(old)):{id:null,bien:b.id||"",debut:y+"-01-01",fin:y+"-12-31",loc:b.loc||"",repartition:"",lignes:[],notes:""};
+ openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>"+(old?"✎ Modifier la régularisation":"＋ Nouvelle régularisation")+"</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +"<label>Logement</label><select id='rg_bien'>"+DB.biens.map(b=>'<option value="'+b.id+'"'+(regulDraft.bien===b.id?" selected":"")+">"+esc(b.nom)+"</option>").join("")+"</select>"
+ +"<label>Début de période</label><input type='date' id='rg_debut' value='"+regulDraft.debut+"'>"
+ +"<label>Fin de période</label><input type='date' id='rg_fin' value='"+regulDraft.fin+"'>"
+ +fld("Locataire concerné",regulDraft.loc,"rg_loc")
+ +fld("Mode de répartition entre logements (facultatif)",regulDraft.repartition||"","rg_repartition")
+ +"<label>Notes</label><textarea id='rg_notes' rows='3'>"+esc(regulDraft.notes)+"</textarea>"
+ +"<button class='btn g grand' onclick=\"regulSave("+(id?JSON.stringify(id):"null")+")\">💾 Enregistrer</button>"
+ +(old?"<button class='btn r grand' onclick=\"regulDel("+JSON.stringify(id)+")\">🗑 Supprimer cette régularisation</button>":""));}
+function regulSave(id){const v=x=>{const e=document.getElementById(x);return e?String(e.value).trim():"";};
+ const bien=v("rg_bien"),debut=v("rg_debut"),fin=v("rg_fin");if(!bien||!debut||!fin){toast("Logement et dates obligatoires");return;}if(fin<debut){toast("La fin doit suivre le début");return;}
+ Object.assign(regulDraft,{bien,debut,fin,loc:v("rg_loc"),repartition:v("rg_repartition"),notes:v("rg_notes")});
+ if(!id){regulDraft.id="r"+Date.now().toString(36)+Math.floor(Math.random()*1e4).toString(36);DB.reguls.push(regulDraft);regulId=regulDraft.id;}
+ else{const i=DB.reguls.findIndex(x=>x.id===id);if(i<0)return;DB.reguls[i]=regulDraft;regulId=id;}
+ save();closeModal();view="reguldetail";render();toast("Régularisation enregistrée ✓");}
+function regulDel(id){if(!confirm("Supprimer cette régularisation et toutes ses lignes ?"))return;DB.reguls=DB.reguls.filter(x=>x.id!==id);regulId=null;save();closeModal();view="regul";render();toast("Régularisation supprimée");}
+function regulAppelKey(a){return JSON.stringify([(a.biens||[]).join("|"),a.titre,a.limite,a.montant]);}
+function regulLineShow(){const l=regulLineDraft,r=regulById(regulId);if(!l||!r)return;
+ openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>"+(regulLineIndex>=0?"✎ Modifier la ligne":"＋ Ajouter une ligne")+"</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +"<label>Nature de la ligne</label><select id='rl_type'><option value='depense'"+(l.type==="depense"?" selected":"")+">Dépense payée par le bailleur · part locataire récupérable</option><option value='provision'"+(l.type==="provision"?" selected":"")+">Provision / somme déjà encaissée du locataire</option><option value='nonrecup'"+(l.type==="nonrecup"?" selected":"")+">Dépense non récupérable · pour mémoire, hors calcul</option></select>"
+ +"<div style='font-size:11px;color:var(--gris);margin:5px 0'>Pour un appel de fonds ou une TEOM, saisis dans “Part locataire” uniquement la somme récupérable, pas forcément le montant total payé.</div>"
+ +"<label>Date</label><input type='date' id='rl_date' value='"+esc(l.date)+"'>"
+ +fld("Nature / libellé",l.nature,"rl_nature")
+ +fld("Part locataire ou provision encaissée (€)",l.montant,"rl_montant","number")
+ +fld("Montant total payé (€), facultatif",l.total,"rl_total","number")
+ +fld("Justificatif / source",l.source,"rl_source")
+ +"<label>Notes</label><textarea id='rl_note' rows='2'>"+esc(l.note)+"</textarea>"
+ +"<button class='btn g grand' onclick='regulLineSave()'>💾 Enregistrer la ligne</button>");}
+function regulLineModal(i){const r=regulById(regulId);if(!r)return;regulLineIndex=i;const l=i>=0?(r.lignes||[])[i]:null;
+ regulLineDraft=l?JSON.parse(JSON.stringify(l)):{type:"depense",date:r.debut,nature:"",montant:"",total:"",source:"",note:"",appelKey:""};regulLineShow();}
+function regulFromAppel(ai){const r=regulById(regulId),a=(DB.appels||[])[ai];if(!r||!a)return;const n=Math.max(1,(a.biens||[]).length),part=Math.round((a.montant/n)*100)/100;
+ regulLineIndex=-1;regulLineDraft={type:"depense",date:a.datePaye||a.recu||r.debut,nature:a.titre||"Appel de fonds syndic",montant:"",total:part,source:"Appel syndic",note:"Saisir la part locataire réellement récupérable. Travaux et fonds de travaux : choisir “non récupérable” ou exclure.",appelKey:regulAppelKey(a)};regulLineShow();}
+function regulLineSave(){const r=regulById(regulId);if(!r||!regulLineDraft)return;const v=x=>{const e=document.getElementById(x);return e?String(e.value).trim():"";};
+ const date=v("rl_date"),nature=v("rl_nature"),montant=parseFloat(v("rl_montant").replace(",",".")),total=parseFloat(v("rl_total").replace(",","."));
+ if(!date||!nature||isNaN(montant)||montant<=0){toast("Date, libellé et montant positif obligatoires");return;}if(date<r.debut||date>r.fin){toast("Date hors de la période "+fmtD(r.debut)+" → "+fmtD(r.fin));return;}
+ Object.assign(regulLineDraft,{type:v("rl_type"),date,nature,montant,total:isNaN(total)?"":total,source:v("rl_source"),note:v("rl_note")});
+ if(!Array.isArray(r.lignes))r.lignes=[];if(regulLineIndex>=0)r.lignes[regulLineIndex]=regulLineDraft;else r.lignes.push(regulLineDraft);
+ save();closeModal();render();toast("Ligne enregistrée ✓");}
+function regulLineDel(i){const r=regulById(regulId);if(!r||!confirm("Supprimer cette ligne ?"))return;r.lignes.splice(i,1);save();render();}
+function regulDetailHtml(){const r=regulById(regulId);if(!r)return regulsHtml();const b=regulBien(r),t=regulTotaux(r),lignes=r.lignes||[];
+ const imported=new Set(lignes.map(l=>l.appelKey).filter(Boolean));const apps=(DB.appels||[]).map((a,i)=>({a,i})).filter(x=>(x.a.biens||[]).includes(r.bien)&&!imported.has(regulAppelKey(x.a)));
+ let h="<button class='ret' onclick=\"view='regul';render()\">←</button><h2>🧾 "+esc(b.nom)+"</h2>";
+ h+="<div class='card'><b>"+fmtD(r.debut)+" → "+fmtD(r.fin)+"</b><div>"+esc(r.loc||"Locataire à préciser")+"</div>"+(r.repartition?"<div style='font-size:12px;color:var(--gris)'>Répartition : "+esc(r.repartition)+"</div>":"")+"<button class='btn' onclick=\"regulEdit('"+r.id+"')\">✎ Période / locataire</button> <button class='btn g' onclick=\"regulLineModal(-1)\">＋ Ajouter une ligne</button></div>";
+ h+="<div class='card'>"+(lignes.length?lignes.map((l,i)=>{const credit=l.type==="provision",hors=l.type==="nonrecup"||l.recup===false;return "<div class='kv'><span><b>"+esc(l.nature)+"</b> · "+fmtD(l.date)+"<br><small style='font-weight:400;color:var(--gris)'>"+(credit?"Provision encaissée":hors?"Non récupérable, hors calcul":"Dépense récupérable")+(l.source?" · "+esc(l.source):"")+(l.total!==""&&l.total!=null?" · total payé "+eur(+l.total):"")+(l.note?"<br>"+esc(l.note):"")+"</small></span><span style='text-align:right'><b>"+(hors?"· ":"")+eur(+l.montant||0)+"</b><br><button class='btn' style='padding:2px 8px' onclick=\"regulLineModal("+i+")\">✎</button> <button class='btn r' style='padding:2px 8px' onclick=\"regulLineDel("+i+")\">🗑</button></span></div>";}).join(""):"<div style='font-size:12px;color:var(--gris)'>Aucune ligne. Ajoute les dépenses et les provisions.</div>")+"</div>";
+ if(apps.length)h+="<div class='card'><b>🏢 Appels syndic à ventiler</b><div style='font-size:11px;color:var(--gris)'>Préremplissage seulement : tu valides la part locataire avant enregistrement.</div>"+apps.map(x=>"<div class='kv'><span>"+esc(x.a.titre)+" · "+eur(x.a.montant||0)+"</span><button class='btn' onclick=\"regulFromAppel("+x.i+")\">＋ Préremplir</button></div>").join("")+"</div>";
+ h+="<div class='card' style='background:#f8fafc'><div class='kv'><span>Charges récupérables</span><b>"+eur(t.dep)+"</b></div><div class='kv'><span>Provisions déjà encaissées</span><b>"+eur(t.prov)+"</b></div>"+(t.nonrec?"<div class='kv'><span>Non récupérable (hors calcul)</span><span>"+eur(t.nonrec)+"</span></div>":"")+"<div class='kv' style='font-size:17px;background:"+(t.solde>0?"#fffbeb":t.solde<0?"#eff6ff":"#f0fdf4")+"'><span><b>Solde</b></span><span><b>"+eur(Math.abs(t.solde))+"</b></span></div><div style='text-align:right;font-weight:700'>"+regulSoldeTxt(t.solde)+"</div>";
+ h+="<button class='btn g grand' onclick=\"view='reguldoc';render()\">🖨️ Décompte / PDF</button><button class='btn' onclick=\"regulCSV()\">📊 Export CSV</button> <button class='btn' onclick=\"regulMail()\">✉️ Mail au locataire</button></div>";
+ return h;}
+function regulDocCorps(r){const b=regulBien(r),lo=regulLoc(r),t=regulTotaux(r),ba=bailleurCfg(),baNom=ba.nom||DB.proprio||"le bailleur",lignes=r.lignes||[];
+ const td='style="border:1px solid #999;padding:5px 7px;font-size:12px"';let h=docEntete(baNom,ba,r.loc||lo.nom||"",b.adresse||b.nom,lo.tel||"","Régularisation des charges · du "+fmtD(r.debut)+" au "+fmtD(r.fin));
+ h+="<p>Période : <b>"+fmtD(r.debut)+" au "+fmtD(r.fin)+"</b><br>Logement : <b>"+esc(b.nom)+"</b><br>Locataire : <b>"+esc(r.loc||lo.nom||"·")+"</b></p>";
+ h+="<table style='border-collapse:collapse;width:100%'><tr><th "+td+">Date</th><th "+td+">Nature</th><th "+td+">Source</th><th "+td+">Charges récupérables</th><th "+td+">Provisions encaissées</th></tr>";
+ lignes.filter(l=>l.type!=="nonrecup"&&l.recup!==false).forEach(l=>{const credit=l.type==="provision";h+="<tr><td "+td+">"+fmtD(l.date)+"</td><td "+td+">"+esc(l.nature)+(l.note?"<br><small>"+esc(l.note)+"</small>":"")+"</td><td "+td+">"+esc(l.source||"")+"</td><td "+td+" style='text-align:right'>"+(credit?"·":eur(+l.montant||0))+"</td><td "+td+" style='text-align:right'>"+(credit?eur(+l.montant||0):"·")+"</td></tr>";});
+ h+="<tr><td "+td+" colspan='3'><b>Totaux</b></td><td "+td+" style='text-align:right'><b>"+eur(t.dep)+"</b></td><td "+td+" style='text-align:right'><b>"+eur(t.prov)+"</b></td></tr></table>";
+ h+="<div style='margin:14px 0;padding:10px;border:1px solid #555;font-size:15px'><b>"+regulSoldeTxt(t.solde)+" : "+eur(Math.abs(t.solde))+"</b><br>Calcul : "+eur(t.dep)+" de charges récupérables − "+eur(t.prov)+" de provisions encaissées = "+eur(t.solde)+".</div>";
+ const nr=lignes.filter(l=>l.type==="nonrecup"||l.recup===false);if(nr.length)h+="<p><b>Lignes non récupérables, exclues du calcul :</b></p><ul>"+nr.map(l=>"<li>"+fmtD(l.date)+" · "+esc(l.nature)+" : "+eur(+l.montant||0)+"</li>").join("")+"</ul>";
+ if(r.repartition)h+="<p><b>Mode de répartition entre logements :</b> "+esc(r.repartition)+"</p>";
+ if(r.notes)h+="<p><b>Notes :</b> "+esc(r.notes)+"</p>";
+ h+="<p style='font-size:10px'>Décompte établi d’après les dépenses et provisions enregistrées. Le décompte est communiqué un mois avant la régularisation ; les justificatifs sont tenus à la disposition du locataire pendant six mois. Les sommes non récupérables et les fonds de travaux ne sont pas réclamés au locataire.</p><p>Signature : <b>"+esc(baNom)+"</b></p>";
+ return h;}
+function regulPrint(){const r=regulById(regulId);if(r)docPrint("Regularisation charges - "+regulBien(r).nom);}
+function regulDocHtml(){const r=regulById(regulId);if(!r)return regulsHtml();return "<button class='ret' onclick=\"view='reguldetail';render()\">←</button><div class='card'><div class='doc' style='white-space:normal;overflow-x:auto'>"+regulDocCorps(r)+"</div><button class='btn g' onclick=\"regulPrint()\">🖨️ PDF</button> <button class='btn' onclick=\"regulWord()\">📄 Word</button> <button class='btn' onclick=\"regulCSV()\">📊 CSV</button></div>";}
+function regulWord(){const r=regulById(regulId);if(!r)return;docWord(fmtD(r.fin)+" - "+regulBien(r).nom+" - regularisation-charges",regulDocCorps(r));}
+function regulCSV(){const r=regulById(regulId);if(!r)return;const cell=v=>{let s=String(v==null?"":v);if(typeof v==="string"&&/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+ const rows=[["Date","Nature","Type","Part locataire / provision","Total payé","Source","Notes"]];(r.lignes||[]).forEach(l=>rows.push([l.date,l.nature,l.type,l.montant,l.total,l.source,l.note]));const t=regulTotaux(r);rows.push([]);rows.push(["Charges récupérables",t.dep]);rows.push(["Provisions encaissées",t.prov]);rows.push(["Solde",t.solde,regulSoldeTxt(t.solde)]);
+ const csv="\ufeff"+rows.map(x=>x.map(cell).join(";")).join("\r\n"),a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.download=("regularisation-charges-"+r.fin+"-"+regulBien(r).nom).replace(/[^\w\-]+/g,"_")+".csv";a.click();toast("CSV exporté ✓");}
+function regulMail(){const r=regulById(regulId);if(!r)return;const lo=regulLoc(r);if(!lo.mail){toast("Email du locataire à compléter dans sa fiche");return;}const t=regulTotaux(r),b=regulBien(r);
+ const corps="Bonjour"+(r.loc?" "+r.loc:"")+",\n\nVoici le résumé de la régularisation des charges du logement "+b.nom+", pour la période du "+fmtD(r.debut)+" au "+fmtD(r.fin)+".\n\nCharges récupérables : "+eur(t.dep)+"\nProvisions déjà encaissées : "+eur(t.prov)+"\nSolde : "+eur(t.solde)+"\n"+regulSoldeTxt(t.solde)+" : "+eur(Math.abs(t.solde))+".\n\nLe décompte détaillé est tenu à votre disposition, ainsi que les justificatifs pendant six mois.\n\nCordialement,\n"+(bailleurCfg().nom||DB.proprio||"Le bailleur");
+ mailTo(lo.mail,"Régularisation des charges · "+b.nom+" · "+fmtD(r.fin),corps);}
+
 function mailTo(mail,sujet,corps){corps=String(corps||"");
  const go=()=>{window.location.href="mailto:"+mail+"?subject="+encodeURIComponent(sujet||"")+"&body="+encodeURIComponent(corps);};
  mailModal(corps,mail,sujet);
@@ -926,7 +1041,7 @@ function docEntete(baNom,ba,destNom,destAdr,destTel,titre){return '<div style="d
  +'<div style="text-align:center;font-weight:700;font-size:16px;margin:14px 0 6px">'+titre+'</div>';}
 function quittance(){const q=DB.quittances[quitIdx==null?DB.quittances.length-1:quitIdx],b=DB.biens.find(x=>x.id===q.bien),d=new Date().toLocaleDateString("fr-FR");
  const ba=bailleurCfg(),baNom=ba.nom||DB.proprio||"le bailleur";
- const det=(b.loyer?eur(b.loyer)+" de loyer principal":"")+(b.charges?" + "+eur(b.charges)+" de provisions pour charges":"");
+ const det=(b.loyer?eur(b.loyer)+" de loyer principal":"")+(b.charges?" + "+eur(b.charges)+" de charges":"");
  const lo=DB.locataires.filter(x=>x.bienId===q.bien&&String(x.statut||"").includes("en place"))[0]||{};
  const lm=lo.mail||"";
  const mq=getModele("quittance"),rpt=s=>String(s||"").replace(/\{mois\}/g,q.mois).replace(/\{loc\}/g,q.loc||"").replace(/\{bien\}/g,b?b.nom:"").replace(/\{montant\}/g,eur(q.montant));
@@ -940,7 +1055,7 @@ function quittance(){const q=DB.quittances[quitIdx==null?DB.quittances.length-1:
  réglée le ${fmtD(q.date)} au titre du loyer et des charges du mois de <b>${q.mois}</b>,
  <table style="border-collapse:collapse;margin:10px auto;min-width:280px">
  <tr><td ${td}>Loyer principal (HC)</td><td ${td} style="text-align:right">${b&&b.loyer?eur(b.loyer):"—"}</td></tr>
- <tr><td ${td}>Provisions pour charges</td><td ${td} style="text-align:right">${b&&b.charges?eur(b.charges):"—"}</td></tr>
+ <tr><td ${td}>Charges</td><td ${td} style="text-align:right">${b&&b.charges?eur(b.charges):"—"}</td></tr>
  <tr><td ${td}><b>Total réglé</b></td><td ${td} style="text-align:right"><b>${eur(q.montant)}</b></td></tr></table>
  et lui en donne quittance, sous réserve de tous mes droits.
  <div style="font-size:10px;color:#444;margin-top:10px">En cas de congé ou si l'intéressé n'a pas la qualité de locataire, le présent reçu ne constitue pas une quittance de loyer, mais un simple reçu d'indemnité d'occupation (art. 21, loi n° 89-462 du 6 juillet 1989).</div>
@@ -2024,7 +2139,7 @@ function docWordBail(bid){
  +"<h3>Annexes</h3><p>1. Inventaire des meubles · 2. État des lieux d’entrée · 3. DPE · 4. Notice d’information · 5. Attestation d’assurance des risques locatifs (à fournir avant l’entrée dans les lieux)</p>"
  +"<p><br>Fait à Toulon, le ………………, en deux exemplaires.<br><br>Le Bailleur : ……………… &nbsp;&nbsp; Le Locataire : ………………</p>";
  docWord("Bail_"+b.nom,corps);}
-const DEFAUTS={assur:{titre:"Relance annuelle — attestation d’assurance locataire",corps:"Bonjour,\n\nLa loi n°89-462 du 6 juillet 1989 impose à tout locataire de s’assurer contre les risques locatifs et de remettre chaque année l’attestation au bailleur.\n\nVotre attestation d’assurance pour le logement {bien} arrive à échéance. Je vous remercie de me transmettre le nouveau certificat d’assurance des risques locatifs pour l’année à venir, dès réception de votre assureur.\n\nJe vous rappelle qu’en cas de non-assurance, le bail peut être résilié (clause résolutoire du bail).\n\nCordialement,\nLe bailleur"},quittance:{titre:"Quittance de loyer — {mois}",corps:"Bonjour,\n\nVeuillez trouver ci-joint la quittance de loyer relative à {mois} pour le logement {bien} : {montant} (loyer et charges), réglée par {loc}.\n\nJe reste à votre disposition pour toute question.\n\nCordialement,\nLe bailleur"},recu:{titre:"Reçu — dépôt de garantie — {bien}",corps:"Bonjour,\n\nJe vous confirme la bonne réception du dépôt de garantie de {montant} pour la location du logement {bien}.\n\nCe dépôt sera restitué au plus tard deux mois après la remise des clés concomitante à l\u2019état des lieux de sortie, déduction faite des éventuelles sommes restant dues.\n\nCordialement,\nLe bailleur"},relance:{titre:"Loyer de {mois} en retard — {bien}",corps:"Bonjour,\n\nSauf erreur de ma part, je n’ai pas encore encaissé le loyer de {mois} pour le logement {bien} ({montant} CC).\n\nJe te remercie de procéder au règlement dès que possible ou de me tenir informé(e) en cas de difficulté.\n\nCordialement,\nLe bailleur"},revision:{titre:"Révision annuelle du loyer — {bien}",corps:"Bonjour,\n\nConformément à la clause de révision du bail et à l'article 17-1 de la loi n°89-462 du 6 juillet 1989, je vous informe que le loyer du logement {bien} est révisé.\n\nIndice de référence : IRL {ref}. Dernier indice publié : {irl}, contre {irlav} pour le même trimestre de l'année précédente, soit une variation de {pct}.\n\nLe loyer mensuel hors charges passe donc de {ancien} à {nouveau}, à compter du {date}.\n\nJe vous remercie de bien vouloir ajuster vos règlements. Pour toute question, je reste à votre disposition.\n\nCordialement,\nLe bailleur"},depart:{titre:"Départ du logement {bien} — récapitulatif",corps:"Bonjour {loc},\n\nJe confirme la bonne réception de ton préavis de départ pour le logement {bien}.\n\nDate prévisionnelle de départ : {depart}.\nDate de l'état des lieux de sortie : {edlDate}.\n\nDernier règlement au prorata : {prorata}.\n\nJe te propose également une pré-visite du logement avant ton départ, afin d'anticiper ensemble les petites remises en état — dis-moi ce qui t'arrange.\n\nPour l'état des lieux de sortie, merci de prévoir l'attestation d'assurance en cours, l'ensemble des clés et le relevage des compteurs.\n\nCordialement,\nLe bailleur"}};
+const DEFAUTS={assur:{titre:"Relance annuelle — attestation d’assurance locataire",corps:"Bonjour,\n\nLa loi n°89-462 du 6 juillet 1989 impose à tout locataire de s’assurer contre les risques locatifs et de remettre chaque année l’attestation au bailleur.\n\nVotre attestation d’assurance pour le logement {bien} arrive à échéance. Je vous remercie de me transmettre le nouveau certificat d’assurance des risques locatifs pour l’année à venir, dès réception de votre assureur.\n\nJe vous rappelle qu’en cas de non-assurance, le bail peut être résilié (clause résolutoire du bail).\n\nCordialement,\nLe bailleur"},quittance:{titre:"Quittance de loyer — {mois}",corps:"Bonjour,\n\nVeuillez trouver ci-joint la quittance de loyer relative à {mois} pour le logement {bien} : {montant} (loyer et charges), réglée par {loc}.\n\nJe reste à votre disposition pour toute question.\n\nCordialement,\nLe bailleur"},recu:{titre:"Reçu — dépôt de garantie — {bien}",corps:"Bonjour,\n\nJe vous confirme la bonne réception du dépôt de garantie de {montant} pour la location du logement {bien}.\n\nCe dépôt sera restitué au plus tard deux mois après la remise des clés concomitante à l\u2019état des lieux de sortie, déduction faite des éventuelles sommes restant dues.\n\nCordialement,\nLe bailleur"},relance:{titre:"Loyer de {mois} en retard — {bien}",corps:"Bonjour,\n\nSauf erreur de ma part, je n’ai pas encore encaissé le loyer de {mois} pour le logement {bien} ({montant} CC).\n\nJe te remercie de procéder au règlement dès que possible ou de me tenir informé(e) en cas de difficulté.\n\nCordialement,\nLe bailleur"},revision:{titre:"Révision annuelle du loyer — {bien}",corps:"Bonjour,\n\nConformément à la clause de révision du bail et à l'article 17-1 de la loi n°89-462 du 6 juillet 1989, je vous informe que le loyer du logement {bien} est révisé.\n\nIndice de référence : IRL {ref}. Dernier indice publié : {irl}, contre {irlav} pour le même trimestre de l'année précédente, soit une variation de {pct}.\n\nLe loyer mensuel hors charges passe donc de {ancien} à {nouveau}, à compter du {date}.\n\nLe total mensuel charges comprises passe de {ancienCC} à {nouveauCC} (charges : {ancienCharges} → {nouveauCharges}; {modeCharges}).\n\nJe vous remercie de bien vouloir ajuster vos règlements. Pour toute question, je reste à votre disposition.\n\nCordialement,\nLe bailleur"},depart:{titre:"Départ du logement {bien} — récapitulatif",corps:"Bonjour {loc},\n\nJe confirme la bonne réception de ton préavis de départ pour le logement {bien}.\n\nDate prévisionnelle de départ : {depart}.\nDate de l'état des lieux de sortie : {edlDate}.\n\nDernier règlement au prorata : {prorata}.\n\nJe te propose également une pré-visite du logement avant ton départ, afin d'anticiper ensemble les petites remises en état — dis-moi ce qui t'arrange.\n\nPour l'état des lieux de sortie, merci de prévoir l'attestation d'assurance en cours, l'ensemble des clés et le relevage des compteurs.\n\nCordialement,\nLe bailleur"}};
 function getModele(id){if(!DB.modeles)DB.modeles=[];let mo=DB.modeles.find(x=>x.id===id);if(!mo){mo={id:id,titre:(DEFAUTS[id]||{}).titre||id,corps:(DEFAUTS[id]||{}).corps||""};DB.modeles.push(mo);}return mo;}
 function modelesHtml(){seedModeles();
  let h=DB.modeles.map((mo,i)=>"<div style='border:1px solid #d1d5db;border-radius:8px;padding:8px;margin:8px 0'>"
@@ -2146,7 +2261,8 @@ function bienModal(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
  +fld("Nom du logement",b.nom,"bf_nom")+fld("Adresse",b.adresse,"bf_ad")
  +'<label>Statut</label><select id="bf_st">'+["Loué","À louer","Travaux","Usage perso","Copro"].map(s=>'<option'+(b.statut===s?" selected":"")+'>'+s+'</option>').join("")+'</select>'
  +'<label>Régime fiscal</label><select id="bf_rg">'+REGIMES.map(g=>'<option value="'+g[0]+'"'+(regimeOf(b)===g[0]?" selected":"")+'>'+g[1]+'</option>').join("")+'</select>'
- +fld("Loyer principal HC (€)",b.loyer,"bf_loy","number")+fld("Provisions charges (€)",b.charges,"bf_ch","number")
+ +fld("Loyer principal HC (€)",b.loyer,"bf_loy","number")+fld("Charges mensuelles (€)",b.charges,"bf_ch","number")
+ +"<label>Mode de charges (clause du bail)</label><select id='bf_chmode'>"+chargesModeOpts(b)+"</select><div style='font-size:11px;color:var(--gris)'>Provisions : régularisation annuelle, pas d’indexation IRL. Forfait révisable : indexation uniquement si le bail le prévoit.</div>"
  +'<button class="btn" onclick="geranceModal(\''+bid+'\')">🏢 Gérance…</button>'
  +'<button class="btn g grand" onclick="bienSave(\''+bid+'\')">💾 Enregistrer</button>');}
 function bienSave(bid){const v=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};const b=DB.biens.find(x=>x.id===bid);if(!b)return;
@@ -2155,6 +2271,7 @@ function bienSave(bid){const v=id=>{const e=document.getElementById(id);return e
  const rg=v("bf_rg");if(rg)b.regime=rg;b.meuble=(rg==="meuble");
  const lo=parseFloat(v("bf_loy").replace(",","."));if(!isNaN(lo))b.loyer=lo;
  const ch=parseFloat(v("bf_ch").replace(",","."));if(!isNaN(ch))b.charges=ch;
+ b.chargesMode=v("bf_chmode")||"a_confirmer";
  save();closeModal();render();}
 function diagHtml(bid){const bn=DB.biens.find(x=>x.id===bid);if(!bn)return"";
  const dg=bn.diagnostics||[];
@@ -2221,8 +2338,8 @@ function docWordQuit(){
  const nomF=(q.date||"").slice(0,7)+" - "+b.nom+" - quittance";
  const TW='style="border:1px solid #000;padding:4px 10px"';
  const corps=docEntete(baNom,ba,q.loc||"",b.adresse||b.nom,"","Quittance de loyer — "+q.mois)
- +"<p>Je soussigné(e), <b>"+baNom+"</b>, propriétaire du logement situé <b>"+(b.adresse||b.nom)+"</b> ("+b.nom+"),<br>déclare avoir reçu de <b>"+(q.loc||"—")+"</b> la somme de <b>"+eur(q.montant)+"</b>"+((b.loyer||b.charges)?" ("+(b.loyer?eur(b.loyer)+" de loyer principal":"")+(b.charges?(b.loyer?" et ":"")+eur(b.charges)+" de provisions pour charges":"")+")":"")+",<br>réglée le "+new Date(q.date).toLocaleDateString("fr-FR")+" au titre du loyer et des charges du mois de "+q.mois+", et lui en donne quittance, sous réserve de tous mes droits.</p>"
- +"<table style='border-collapse:collapse;margin:6px 0'><tr><td "+TW+">Loyer principal (HC)</td><td "+TW+">"+(b.loyer?eur(b.loyer):"—")+"</td></tr><tr><td "+TW+">Provisions pour charges</td><td "+TW+">"+(b.charges?eur(b.charges):"—")+"</td></tr><tr><td "+TW+"><b>Total réglé</b></td><td "+TW+"><b>"+eur(q.montant)+"</b></td></tr></table>"
+ +"<p>Je soussigné(e), <b>"+baNom+"</b>, propriétaire du logement situé <b>"+(b.adresse||b.nom)+"</b> ("+b.nom+"),<br>déclare avoir reçu de <b>"+(q.loc||"—")+"</b> la somme de <b>"+eur(q.montant)+"</b>"+((b.loyer||b.charges)?" ("+(b.loyer?eur(b.loyer)+" de loyer principal":"")+(b.charges?(b.loyer?" et ":"")+eur(b.charges)+" de charges":"")+")":"")+",<br>réglée le "+new Date(q.date).toLocaleDateString("fr-FR")+" au titre du loyer et des charges du mois de "+q.mois+", et lui en donne quittance, sous réserve de tous mes droits.</p>"
+ +"<table style='border-collapse:collapse;margin:6px 0'><tr><td "+TW+">Loyer principal (HC)</td><td "+TW+">"+(b.loyer?eur(b.loyer):"—")+"</td></tr><tr><td "+TW+">Charges</td><td "+TW+">"+(b.charges?eur(b.charges):"—")+"</td></tr><tr><td "+TW+"><b>Total réglé</b></td><td "+TW+"><b>"+eur(q.montant)+"</b></td></tr></table>"
  +"<p style='font-size:9px'>En cas de congé ou si l'intéressé n'a pas la qualité de locataire, le présent reçu ne constitue pas une quittance de loyer, mais un simple reçu d'indemnité d'occupation (art. 21, loi n° 89-462 du 6 juillet 1989).</p>"
  +"<p>Signature : <b>"+baNom+"</b></p>";
  docWord(nomF,corps);}
@@ -2343,8 +2460,9 @@ function doImportMode(fusion){const j=pendingImport;if(!j)return;
   if(!DB.modeles)DB.modeles=[];(j.modeles||[]).forEach(x=>{if(!DB.modeles.some(mo=>mo.id===x.id))DB.modeles.push(x);});
   if(!DB.releves)DB.releves=[];(j.releves||[]).forEach(x=>{if(!DB.releves.some(rl=>rl.bien===x.bien&&rl.compteur===x.compteur&&rl.date===x.date))DB.releves.push(x);});
   if(!DB.actions)DB.actions=[];(j.actions||[]).forEach(x=>{if(!DB.actions.some(ac=>ac.bien===x.bien&&(ac.num===x.num||ac.libelle===x.libelle)))DB.actions.push(x);});if(!DB.demandes)DB.demandes=[];(j.demandes||[]).forEach(x=>{if(!DB.demandes.some(d2=>d2.bien===x.bien&&d2.sujet===x.sujet&&d2.date===x.date))DB.demandes.push(x);});if(!DB.appels)DB.appels=[];if(!DB.syndics)DB.syndics=SYNDICS_SEED.map(x=>({...x,contacts:(x.contacts||[]).map(c=>({...c}))}));(j.syndics||[]).forEach(x=>{if(!DB.syndics.some(y=>y.nom===x.nom))DB.syndics.push(x);});(j.appels||[]).forEach(x=>{if(!DB.appels.some(y=>(y.biens||[]).join("|")===(x.biens||[]).join("|")&&y.titre===x.titre&&String(y.limite||"")===String(x.limite||"")))DB.appels.push(x);});
+  if(!DB.reguls)DB.reguls=[];(j.reguls||[]).forEach(x=>{if(!DB.reguls.some(y=>(x.id&&y.id===x.id)||JSON.stringify(y)===JSON.stringify(x)))DB.reguls.push(x);});
   toast("Fusion effectuée ✓ (données ajoutées sans doublons)");
- }else{DB=j;if(!DB.edls)DB.edls=[];if(!DB.locataires)DB.locataires=[];if(!DB.modeles)DB.modeles=[];if(!DB.releves)DB.releves=[];if(!DB.actions)DB.actions=[];if(!DB.demandes)DB.demandes=[];if(!DB.appels)DB.appels=[];if(!DB.syndics)DB.syndics=SYNDICS_SEED.map(x=>({...x,contacts:(x.contacts||[]).map(c=>({...c}))}));toast("Base remplacée ✓ (exemple fictif supprimé)");}
+ }else{DB=j;if(!DB.edls)DB.edls=[];if(!DB.locataires)DB.locataires=[];if(!DB.modeles)DB.modeles=[];if(!DB.releves)DB.releves=[];if(!DB.actions)DB.actions=[];if(!DB.demandes)DB.demandes=[];if(!DB.appels)DB.appels=[];if(!DB.reguls)DB.reguls=[];if(!DB.syndics)DB.syndics=SYNDICS_SEED.map(x=>({...x,contacts:(x.contacts||[]).map(c=>({...c}))}));toast("Base remplacée ✓ (exemple fictif supprimé)");}
  pendingImport=null;save();closeModal();view="accueil";render();}
 
 function demoData(){
@@ -2393,6 +2511,9 @@ function render(){
  else if(view==="edlref")h+=edlRefHtml();
  else if(view==="edlrefedit")h+=edlRefEditHtml();
  else if(view==="appf")h+=appFHtml();
+ else if(view==="regul")h+=regulsHtml();
+ else if(view==="reguldetail")h+=regulDetailHtml();
+ else if(view==="reguldoc")h+=regulDocHtml();
  else if(view==="impots")h+=impotsHtml();
  else if(view==="contacts")h+=contactsHtml();
  else if(view==="compte")h+=compteHtml();
