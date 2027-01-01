@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.24.2";
+const VERSION="0.24.3";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -1054,7 +1054,6 @@ function quittance(){const q=DB.quittances[quitIdx==null?DB.quittances.length-1:
  const det=(b.loyer?eur(b.loyer)+" de loyer principal":"")+(b.charges?" + "+eur(b.charges)+" de charges":"");
  const lo=DB.locataires.filter(x=>x.bienId===q.bien&&String(x.statut||"").includes("en place"))[0]||{};
  const lm=lo.mail||"";
- const mq=getModele("quittance"),rpt=s=>String(s||"").replace(/\{mois\}/g,q.mois).replace(/\{loc\}/g,q.loc||"").replace(/\{bien\}/g,b?b.nom:"").replace(/\{montant\}/g,eur(q.montant));
  const td='style="border:1px solid #000;padding:4px 10px;font-size:13px"';
  return `<button class="ret" onclick="go('accueil')">←</button>
  <div class="card"><b>Quittance n° ${String(q.num).padStart(4,"0")} — ${q.mois}</b>
@@ -1072,8 +1071,10 @@ function quittance(){const q=DB.quittances[quitIdx==null?DB.quittances.length-1:
  <div style="margin-top:14px">Signature : <b>${esc(baNom)}</b></div></div>
  <div style="font-size:11px;color:var(--gris);margin:8px 0">Fichier PDF : <b>${esc(quittanceNomFichier(q,b))}.pdf</b></div>
  <button class="btn" onclick="docWordQuit()">📄 Word</button>
- <button class="btn" onclick="docPrintQuit()">🖨️ PDF</button>
- ${lm?`<button class="btn" onclick="${mailAttr(lm,rpt(mq.titre),rpt(mq.corps))}">✉️ Envoyer par mail</button>`:""}
+ <button class="btn g" onclick="docPdfQuit()">📥 Télécharger le PDF</button>
+ <button class="btn" onclick="docPrintQuit()">🖨️ Imprimer</button>
+ ${lm?`<button class="btn g" onclick="docMailPdfQuit()">✉️ Envoyer avec le PDF</button>`:""}
+ <div style="font-size:11px;color:var(--gris);margin:6px 0">Le partage natif peut joindre le PDF à ton application mail. Sinon, le PDF est téléchargé pour l’ajouter manuellement.</div>
  <button class="btn gr" onclick="quitIdx=null;go('accueil')">Terminer</button></div>`;}
 function recuHtml(){if(!DB.recus||!DB.recus.length)return '<button class="ret" onclick="go(\'accueil\')">←</button><div class="card">Aucun reçu de dépôt de garantie. Il est généré automatiquement quand tu enregistres une recette de nature « Dépôt de garantie (encaissement) ».</div>';
  const g=DB.recus[recuIdx==null?DB.recus.length-1:recuIdx],b=DB.biens.find(x=>x.id===g.bien)||{};
@@ -2346,6 +2347,97 @@ function docWord(nom,corps,opts){
  const a=document.createElement("a");
  a.href=URL.createObjectURL(new Blob(["\ufeff<html><head><meta charset='UTF-8'></head><body style='font-family:Calibri,Arial,sans-serif'>"+corps+"</body></html>"],{type:"application/msword"}));
  a.download=(opts&&opts.nomFichier?nomFichierSur(nom):nom.replace(/[^\w\-]+/g,"_"))+".doc";a.click();}
+const PDF_CP1252={8364:128,8218:130,402:131,8222:132,8230:133,8224:134,8225:135,710:136,8240:137,352:138,8249:139,338:140,381:142,8216:145,8217:146,8220:147,8221:148,8226:149,8211:150,8212:151,732:152,8482:153,353:154,8250:155,339:156,382:158,376:159};
+function pdfBinary(s){const src=String(s==null?"":s).replace(/[\u00a0\u202f]/g," ");let out="";
+ for(const ch of src){const c=ch.codePointAt(0);
+  if(c===10||c===13){out+=" ";continue;}
+  if(c<128||(c>=160&&c<=255)){out+=String.fromCharCode(c);continue;}
+  if(PDF_CP1252[c]!=null){out+=String.fromCharCode(PDF_CP1252[c]);continue;}
+  const simple=ch.normalize("NFD").replace(/[\u0300-\u036f]/g,"");out+=simple!==ch?pdfBinary(simple):"?";
+ }
+ return out;}
+function pdfLiteral(s){return pdfBinary(s).replace(/\\/g,"\\\\").replace(/\(/g,"\\(").replace(/\)/g,"\\)");}
+function pdfWidth(s,size,bold){let n=0;for(const ch of String(s)){let w=.52;
+ if(ch===" ")w=.28;else if("iljI.,'’:;!".includes(ch))w=.28;else if("mwMW".includes(ch))w=.86;else if(/[A-ZÀ-Þ]/.test(ch))w=.65;
+ n+=w;}return n*size*(bold?1.04:1);}
+function pdfWrap(s,max,size,bold){const out=[];
+ String(s==null?"":s).split("\n").forEach(par=>{const words=par.split(/\s+/).filter(Boolean);if(!words.length){out.push("");return;}let line="";
+  words.forEach(word=>{if(pdfWidth(word,size,bold)>max){if(line){out.push(line);line="";}let chunk="";
+   for(const ch of word){if(chunk&&pdfWidth(chunk+ch,size,bold)>max){out.push(chunk);chunk=ch;}else chunk+=ch;}line=chunk;return;}
+   const candidate=line?line+" "+word:word;if(line&&pdfWidth(candidate,size,bold)>max){out.push(line);line=word;}else line=candidate;});
+  if(line)out.push(line);
+ });return out;}
+function pdfAssemble(pages){const objects=[];objects[1]="<< /Type /Catalog /Pages 2 0 R >>";
+ const kids=pages.map((_,i)=>(5+i*2)+" 0 R").join(" ");objects[2]="<< /Type /Pages /Kids ["+kids+"] /Count "+pages.length+" >>";
+ objects[3]="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+ objects[4]="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>";
+ pages.forEach((stream,i)=>{const p=5+i*2,c=p+1;
+  objects[p]="<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents "+c+" 0 R >>";
+  objects[c]="<< /Length "+stream.length+" >>\nstream\n"+stream+"\nendstream";
+ });
+ let pdf="%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";const offsets=[0];
+ for(let i=1;i<objects.length;i++){offsets[i]=pdf.length;pdf+=i+" 0 obj\n"+objects[i]+"\nendobj\n";}
+ const xref=pdf.length;pdf+="xref\n0 "+objects.length+"\n0000000000 65535 f \n";
+ for(let i=1;i<objects.length;i++)pdf+=String(offsets[i]).padStart(10,"0")+" 00000 n \n";
+ pdf+="trailer\n<< /Size "+objects.length+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF";
+ const bytes=new Uint8Array(pdf.length);for(let i=0;i<pdf.length;i++)bytes[i]=pdf.charCodeAt(i)&255;return bytes;}
+function pdfBuilder(){const pages=[];let ops=[],y=792;
+ function newPage(){if(ops.length)pages.push(ops.join("\n"));ops=[];y=792;}
+ function text(s,opts){opts=opts||{};const size=opts.size||10,bold=!!opts.bold,leading=opts.leading||size*1.35,max=opts.maxWidth||495;
+  y-=opts.before||0;pdfWrap(s,max,size,bold).forEach(line=>{if(y<54)newPage();y-=leading;let x=opts.x==null?50:opts.x;
+   if(opts.align==="center")x=Math.max(50,(595-pdfWidth(line,size,bold))/2);
+   if(opts.align==="right")x=Math.max(50,545-pdfWidth(line,size,bold));
+   ops.push("BT /"+(bold?"F2":"F1")+" "+size+" Tf 1 0 0 1 "+x.toFixed(2)+" "+y.toFixed(2)+" Tm ("+pdfLiteral(line)+") Tj ET");
+  });y-=opts.after||0;
+ }
+ function row(left,right,bold){const size=bold?10.5:10,leading=size*1.45;if(y<54)newPage();y-=leading;
+  ops.push("BT /"+(bold?"F2":"F1")+" "+size+" Tf 1 0 0 1 50 "+y.toFixed(2)+" Tm ("+pdfLiteral(left)+") Tj ET");
+  const x=Math.max(300,545-pdfWidth(right,size,bold));ops.push("BT /"+(bold?"F2":"F1")+" "+size+" Tf 1 0 0 1 "+x.toFixed(2)+" "+y.toFixed(2)+" Tm ("+pdfLiteral(right)+") Tj ET");y-=3;
+ }
+ function rule(){if(y<54)newPage();ops.push("0.5 w 50 "+y.toFixed(2)+" m 545 "+y.toFixed(2)+" l S");y-=9;}
+ function gap(n){y-=n;if(y<54)newPage();}
+ function done(){if(ops.length||!pages.length)pages.push(ops.join("\n"));return pdfAssemble(pages);}
+ return{text,row,rule,gap,done};}
+function quittancePdfBytes(q,b){const ba=bailleurCfg(),baNom=ba.nom||DB.proprio||"le bailleur",lo=(DB.locataires||[]).filter(x=>x.bienId===q.bien&&String(x.statut||"").includes("en place"))[0]||{};
+ const adresse=b.adresse||b.nom||"",det=(b.loyer?eur(b.loyer)+" de loyer principal":"")+(b.charges?" + "+eur(b.charges)+" de charges":""),p=pdfBuilder();
+ p.text(baNom,{size:12,bold:true,after:2});
+ const coord=[ba.adresse,ba.tel?"Tél : "+ba.tel:"",ba.mail].filter(Boolean).join("\n");if(coord)p.text(coord,{size:9,after:8});else p.gap(4);
+ p.text("À l’attention de "+(q.loc||lo.nom||"-"),{size:10,bold:true});p.text(adresse,{size:9,after:3});if(lo.tel)p.text("Tél : "+lo.tel,{size:9,after:3});else p.gap(3);
+ p.text("Fait à Toulon, le "+new Date().toLocaleDateString("fr-FR"),{size:9,align:"right",after:10});
+ p.text("QUITTANCE DE LOYER",{size:15,bold:true,align:"center",after:2});
+ p.text("N° "+String(q.num).padStart(4,"0")+" · "+q.mois,{size:11,bold:true,align:"center",after:12});
+ p.text("Je soussigné(e) "+baNom+", propriétaire du logement situé "+adresse+" ("+(b.nom||"")+"),",{after:4});
+ p.text("déclare avoir reçu de "+(q.loc||lo.nom||"-")+" la somme de "+eur(q.montant)+(det?", soit "+det:"")+",",{after:4});
+ p.text("réglée le "+fmtD(q.date)+" au titre du loyer et des charges du mois de "+q.mois+",",{after:8});
+ p.rule();p.row("Loyer principal (HC)",b.loyer?eur(b.loyer):"-");p.row("Charges",b.charges?eur(b.charges):"-");p.row("Total réglé",eur(q.montant),true);p.rule();
+ p.text("et lui en donne quittance, sous réserve de tous mes droits.",{after:8});
+ p.text("En cas de congé ou si l'intéressé n'a pas la qualité de locataire, le présent reçu ne constitue pas une quittance de loyer, mais un simple reçu d'indemnité d'occupation (art. 21, loi n° 89-462 du 6 juillet 1989).",{size:8,after:12});
+ p.text("Signature : "+baNom,{bold:true});return p.done();}
+function quittancePdfBlob(q,b){return new Blob([quittancePdfBytes(q,b)],{type:"application/pdf"});}
+function downloadBlob(blob,nom){const a=document.createElement("a"),url=URL.createObjectURL(blob);a.href=url;a.download=nom;a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);}
+function quittancePdfCtx(){const q=DB.quittances[quitIdx==null?DB.quittances.length-1:quitIdx],b=q&&DB.biens.find(x=>x.id===q.bien);if(!q||!b)return null;
+ const lo=(DB.locataires||[]).filter(x=>x.bienId===q.bien&&String(x.statut||"").includes("en place"))[0]||{},mq=getModele("quittance");
+ const rpt=s=>String(s||"").replace(/\{mois\}/g,q.mois).replace(/\{loc\}/g,q.loc||lo.nom||"").replace(/\{bien\}/g,b.nom||"").replace(/\{montant\}/g,eur(q.montant));
+ return{q,b,lo,mail:lo.mail||"",sujet:rpt(mq.titre),corps:rpt(mq.corps),nom:quittanceNomFichier(q,b)+".pdf"};}
+function docPdfQuit(){const c=quittancePdfCtx();if(!c)return;downloadBlob(quittancePdfBlob(c.q,c.b),c.nom);toast("PDF téléchargé ✓");}
+function mailPdfModal(c){openModal("<div style='display:flex;justify-content:space-between;align-items:center'><b>✉️ Envoyer avec le PDF</b><button class='btn r' style='margin:0' onclick='closeModal()'>✕</button></div>"
+ +"<div class='kv'><span>À</span><span style='font-weight:700'>"+esc(c.mail)+"</span></div><div class='kv'><span>Objet</span><span>"+esc(c.sujet)+"</span></div><div class='kv'><span>Pièce jointe</span><span>"+esc(c.nom)+"</span></div>"
+ +"<div style='font-size:12px;color:var(--gris);margin:8px 0'><b>Partager le PDF</b> ouvre le menu de ton appareil. Choisis ton application mail : le PDF sera joint, mais le destinataire devra être saisi, car le partage web ne le préremplit pas.<br><br><b>Télécharger et ouvrir le mail</b> préremplit le message et télécharge le PDF. Ajoute ensuite le fichier avec le trombone de ton application mail.</div>"
+ +"<textarea id='mm_tx' rows='8'>"+esc(c.corps)+"</textarea>"
+ +"<button class='btn g grand' onclick='docSharePdfQuit()'>📤 Partager le PDF</button>"
+ +"<button class='btn grand' onclick='docMailPdfFallbackQuit()'>📥 Télécharger et ouvrir le mail</button>"
+ +"<button class='btn gr grand' onclick=\"var t=document.getElementById('mm_tx');t.select();try{navigator.clipboard.writeText(t.value)}catch(e){document.execCommand('copy')};toast('Corps copié ✓')\">📋 Copier le texte</button>");}
+function docMailPdfQuit(){const c=quittancePdfCtx();if(!c)return;if(!c.mail){toast("Email du locataire à compléter dans sa fiche");return;}mailPdfModal(c);}
+async function docSharePdfQuit(){const c=quittancePdfCtx();if(!c||!c.mail){toast("Email du locataire à compléter dans sa fiche");return;}
+ const blob=quittancePdfBlob(c.q,c.b);
+ try{if(typeof File==="function"&&typeof navigator.share==="function"&&typeof navigator.canShare==="function"){
+  const file=new File([blob],c.nom,{type:"application/pdf"});
+  if(navigator.canShare({files:[file]})){await navigator.share({files:[file],title:c.sujet,text:c.corps});closeModal();toast("Partage du PDF terminé ✓");return;}
+ }}catch(e){if(e&&e.name==="AbortError")return;toast("Partage impossible : utilise le bouton de téléchargement");return;}
+ docMailPdfFallbackQuit(blob);}
+function docMailPdfFallbackQuit(blob){const c=quittancePdfCtx();if(!c||!c.mail){toast("Email du locataire à compléter dans sa fiche");return;}
+ downloadBlob(blob||quittancePdfBlob(c.q,c.b),c.nom);toast("PDF téléchargé : ajoute-le en pièce jointe");
+ window.location.href="mailto:"+c.mail+"?subject="+encodeURIComponent(c.sujet||"")+"&body="+encodeURIComponent(c.corps||"");}
 function docPrintQuit(){const q=DB.quittances[quitIdx==null?DB.quittances.length-1:quitIdx],b=q&&DB.biens.find(x=>x.id===q.bien);if(q&&b)docPrint(quittanceNomFichier(q,b));}
 function docWordQuit(){
  const q=DB.quittances[quitIdx==null?DB.quittances.length-1:quitIdx],b=DB.biens.find(x=>x.id===q.bien);
