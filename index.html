@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.24.5";
+const VERSION="0.24.6";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -88,7 +88,7 @@ function seed(){
  return{version:VERSION,users:[{nom:"Utilisateur 1",pin:"1234",appareil:"—"},{nom:"Utilisateur 2",pin:"0000",appareil:"—"}],proprio:"le bailleur",
  biens:b.map(x=>({id:x[0],nom:x[1],adresse:x[2],statut:x[3],meuble:x[4]==="meublé",loyer:x[5],charges:x[6],loc:x[7],bail:x[8],revisionIRL:x[9],gerance:""})),
  depenses:[],recettes:[],locataires:[],locations:[],
- travaux:[],equip:[],edls:[],quittances:[],gerances:[],notes:[],reguls:[]};}
+ travaux:[],equip:[],edls:[],quittances:[],gerances:[],notes:[],reguls:[],crgAttentes:[]};}
 let DB=seed();
 const SYNDICS_SEED=[];
 let user=null,view="accueil",bienId=null,pin="";
@@ -106,6 +106,7 @@ const eur=n=>n.toLocaleString("fr-FR",{style:"currency",currency:"EUR"});
  if(!Array.isArray(DB.syndicsDone))DB.syndicsDone=[];
  if(!Array.isArray(DB.equip))DB.equip=[];
  if(!Array.isArray(DB.reguls))DB.reguls=[];
+ if(!Array.isArray(DB.crgAttentes))DB.crgAttentes=[];
  SYNDICS_SEED.forEach(sx=>{if(!DB.syndicsDone.includes(sx.nom)&&!DB.syndics.some(y=>y.nom===sx.nom))DB.syndics.push({...sx,contacts:(sx.contacts||[]).map(c=>({...c}))});DB.syndicsDone.push(sx.nom);});
  seedModeles();
  render();
@@ -499,6 +500,7 @@ function ficheBien(){
   <a class="btn" href="mailto:${g.mail}">✉️ Mailer la gérance</a>
   <a class="btn" onclick="geranceModal('${bienId}')">✎ Modifier / arrêter la gérance</a>
   <a class="btn" onclick="gerImportModal('${bienId}')">📄 Importer un compte rendu</a></div>`})():`<div class="card" style="cursor:pointer;background:#f8fafc" onclick="geranceModal('${bienId}')"><b>🏢 Gérance : aucune</b><div style="font-size:12px;color:var(--gris)">Logement en gestion directe — cliquer pour renseigner une agence de gérance</div></div>`}
+ ${gerAttentesHtml(bienId)}
  ${notes.map(n=>`<div class="card" style="background:#fffbeb"><b>📝 Note</b><div style="font-size:12px">${n.txt}</div></div>`).join("")}
  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px">
  ${syndicCard(b)}
@@ -2220,7 +2222,7 @@ function regimeOf(b){return b.regime||(b.meuble?"meuble":(b.statut==="Usage pers
 function gerImportModal(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
  const auj=new Date(),iso=auj.getFullYear()+"-"+String(auj.getMonth()+1).padStart(2,"0")+"-"+String(auj.getDate()).padStart(2,"0");
  openModal('<div style="display:flex;justify-content:space-between;align-items:center"><b>📄 Compte rendu de gérance — '+esc(b.nom)+'</b><button class="btn r" style="margin:0" onclick="closeModal()">✕</button></div>'
- +'<div style="font-size:12px;color:var(--gris);margin:4px 0">Colle ci-dessous le texte du compte rendu (copier-coller depuis le PDF ou le mail de l\u2019agence, surtout depuis un ordinateur). L\u2019appli reconnaît dates, libellés et montants, propose le type (dépense/recette) et la rubrique impôts. Tu coches/décoches et ajustes ligne par ligne avant intégration — rien n\u2019entre dans la base sans validation.</div>'
+ +'<div style="font-size:12px;color:var(--gris);margin:4px 0">Coller le texte copié depuis le PDF ou le mail de l\u2019agence. L\u2019analyse reconstitue les tableaux, normalise les dates et sépare les montants appelés des règlements. Loyer et charges locataire forment une seule recette, sans quittance automatique. Les taxes OM non payées sont suivies « en attente paiement » puis rapprochées du prochain CRG. Chaque ligne peut être vérifiée avant intégration.</div>'
  +'<textarea id="gi_txt" rows="10" style="width:100%;font-size:12px" placeholder="Ex :\n05/01/2026 Honoraires de gestion 68,42\n15/01/2026 Loyer encaissé 920,00\n12/02/2026 Taxe foncière 412,00"></textarea>'
  +'<div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap"><label style="margin:0;font-size:11px">Date par défaut (lignes sans date)</label><input type="date" id="gi_def" value="'+iso+'"><button class="btn g" onclick="gerAnalyse(\''+bid+'\')">🔍 Analyser</button></div>'
  +'<div id="gi_res"></div>');}
@@ -2228,39 +2230,57 @@ function gerNum(s){s=s.replace(/[\s\u00a0\u202f]/g,"");const nd=(s.match(/[.,]/g
 function gerRubSel(i,ty,rub){const DEP=Object.keys(RUBLEGAL),REC=["Loyer","Indemnité assurance","Dépôt de garantie (encaissement)","Régularisation de charges","Subvention / remboursement","Divers"];
  const opts=ty==="r"?REC:DEP;if(opts.indexOf(rub)<0){rub=opts[0];if(window.__giRows&&window.__giRows[i])window.__giRows[i].rub=rub;}
  return "<select id='gi_rb_"+i+"' onchange=\"window.__giRows["+i+"].rub=this.value\">"+opts.map(o=>"<option"+(o===rub?" selected":"")+">"+esc(o)+"</option>").join("")+"</select>";}
-function gerAnalyse(bid){const txt=(document.getElementById("gi_txt")||{}).value||"";const def=(document.getElementById("gi_def")||{}).value||"";
- const rows=[],seen=new Set();
- txt.split(/\r?\n/).forEach(l=>{l=l.trim();if(l.length<5)return;if(/^(total|solde|report|page|p\.|compte rendu)/i.test(l))return;
-  const dm=l.match(/(\d{1,2})[\/\.\-](\d{1,2})[\/\.\-](\d{2,4})/);let d=def;
-  if(dm){let y=+dm[3];if(y<100)y+=2000;d=y+"-"+String(Math.min(12,Math.max(1,+dm[2]))).padStart(2,"0")+"-"+String(Math.min(31,Math.max(1,+dm[1]))).padStart(2,"0");}
-  const rest=dm?l.replace(dm[0]," "):l;
-  const nums=(rest.match(/-?\d[\d\u00a0\u202f .,]*/g)||[]).map(gerNum).filter(x=>x>0);
-  if(!nums.length)return;const mt=nums[nums.length-1];
-  const lib=rest.replace(/-?\d[\d\u00a0\u202f .,]*/g," ").replace(/\u20ac/g,"").replace(/\s{2,}/g," ").trim();
-  if(!lib)return;const L=lib.toLowerCase();
-  let type="d";
-  if(/loyer|encaiss|recette|allocation|apl|versement loc|indemn/.test(L)&&!/provision|honoraire|frais|taxe|travail|entretien|r\u00e9par/.test(L))type="r";
-  let rub="";
-  if(type==="r"){rub=/indemn/.test(L)?"Indemnité assurance":/d[ée]p[o\u00f4]t|garantie/.test(L)?"Dépôt de garantie (encaissement)":/r[ée]gul/.test(L)?"Régularisation de charges":/loyer|encaiss|allocation|apl/.test(L)?"Loyer":"Divers";}
-  else{rub=/honoraire|gestion|administration|frais d.agence|frais d'agence/.test(L)?"221/222 · Frais d'administration et de gestion":/taxe fonci/.test(L)?"227 · Taxe foncière (hors TEOM)":/teom/.test(L)?"Hors 2044 · Non déductible (capital, TEOM, usage perso)":/syndic|provision|copro|r[ée]gularisation de charges/.test(L)?"229/230 · Syndic : provisions et régularisation":/assur|pno|gli|impay/.test(L)?"223 · Assurance (PNO, GLI, impayés)":/am[ée]lioration|agrandiss/.test(L)?"224 · Travaux d'amélioration":/entretien|r[ée]par|travail|maintenance|d[ée]pannage/.test(L)?"224 · Entretien et réparations":/int[ée]r[êe]ts|emprunt|cr[ée]dit/.test(L)?"250 · Intérêts et frais d'emprunt":"Divers · À ventiler";}
-  const dup=DB.depenses.some(x=>x.bien===bid&&x.date===d&&Math.abs((x.montant||0)-mt)<0.005)||DB.recettes.some(x=>x.bien===bid&&x.date===d&&Math.abs((x.montant||0)-mt)<0.005);
-  const key=d+"|"+mt+"|"+lib.slice(0,12).toLowerCase();const deja=seen.has(key);seen.add(key);
-  rows.push({d,lib,mt,type,rub,dup:dup||deja});});
- window.__giRows=rows;window.__giBid=bid;
+function gerDateIso(y,m,d){y=+y;m=+m;d=+d;if(y<100)y+=2000;const dt=new Date(Date.UTC(y,m-1,d));if(dt.getUTCFullYear()!==y||dt.getUTCMonth()!==m-1||dt.getUTCDate()!==d)return "";return y+"-"+String(m).padStart(2,"0")+"-"+String(d).padStart(2,"0");}
+function gerDatesDans(l){const out=[],re=/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/g;let m;while((m=re.exec(String(l)))){const iso=gerDateIso(m[3],m[2],m[1]);if(iso)out.push(iso);}return out;}
+function gerDateLigne(l,def){const re=/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/g;let m,derniere=null;while((m=re.exec(String(l))))derniere=m;return derniere?(gerDateIso(derniere[3],derniere[2],derniere[1])||def||""):(def||"");}
+function gerDateFr(d){const m=String(d||"").match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?m[3]+"/"+m[2]+"/"+m[1]:(d||"-");}
+function gerMontantsDans(l){const s=String(l).replace(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/g," ").replace(/(?:n[°o]|lot|etage|étage)\s*\d+/gi," "),re=/-?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d{1,2})?/g;return (s.match(re)||[]).map(gerNum).filter(x=>Number.isFinite(x)&&x>0);}
+function gerLibelleDans(l){let s=String(l).replace(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/g," ").replace(/(?:n[°o]|lot|etage|étage)\s*\d+/gi," ");s=s.replace(/-?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d{1,2})?/g," ");if(gerDatesDans(l).length>1)s=s.replace(/\b(?:du|au)\b/gi," ");return s.replace(/[|€]/g," ").replace(/\s{2,}/g," ").replace(/\s+[|,;]\s*/g," ").trim();}
+function gerEstIgnoree(l){const s=String(l).trim();if(/^Solde\s+OM\b/i.test(s))return false;return /^(?:lot\s*n|recapitulatif|r[eéè]capitulatif|total\b|totaux\b|solde\b|r[eéè]glement\s+(?:fin|de fin|par virement)\b|r[eéè]glement$|synth[eéè]se\b|d[eéè]bits?\s+cr[eéè]dits?\b|page\s|compte rendu\b|chiffres cl[eéè]s\b|en un coup\b|r[eéè]serve de tr[eéè]sorerie\b)/i.test(s);}
+function gerTypeRub(lib){const L=lib.toLowerCase();let type="d";if(/loyer|encaiss|recette|allocation|apl|versement loc|indemn/.test(L)&&!/provision|honoraire|frais|taxe|travail|entretien|r\u00e9par/.test(L))type="r";let rub="";if(type==="r"){rub=/indemn/.test(L)?"Indemnité assurance":/d[ée]p[o\u00f4]t|garantie/.test(L)?"Dépôt de garantie (encaissement)":/r[ée]gul|taxe|ordures|\bom\b|teom/.test(L)?"Régularisation de charges":/loyer|encaiss|allocation|apl/.test(L)?"Loyer":"Divers";}else{rub=/honoraire|gestion|administration|frais d.agence|frais d'agence/.test(L)?"221/222 · Frais d'administration et de gestion":/taxe fonci/.test(L)?"227 · Taxe foncière (hors TEOM)":/teom|ordures/.test(L)?"Hors 2044 · Non déductible (capital, TEOM, usage perso)":/syndic|provision|copro|r[ée]gularisation de charges/.test(L)?"229/230 · Syndic : provisions et régularisation":/assur|pno|gli|impay/.test(L)?"223 · Assurance (PNO, GLI, impayés)":/am[ée]lioration|agrandiss/.test(L)?"224 · Travaux d'amélioration":/entretien|r[ée]par|travail|maintenance|d[ée]pannage/.test(L)?"224 · Entretien et réparations":/int[ée]r[êe]ts|emprunt|cr[ée]dit/.test(L)?"250 · Intérêts et frais d'emprunt":"Divers · À ventiler";}return{type,rub};}
+function gerLigneGenerique(l,def){if(gerEstIgnoree(l))return null;const am=gerMontantsDans(l);if(!am.length)return null;const lib=gerLibelleDans(l);if(!lib)return null;const tr=gerTypeRub(lib);return{d:gerDateLigne(l,def),lib,mt:am[am.length-1],type:tr.type,rub:tr.rub,dup:false};}
+function gerEstTaxeLocataire(l){const s=String(l).trim();return /^Solde\s+OM\b/i.test(s)||(/(?:taxe|ordures|teom)/i.test(s)&&/locataire/i.test(s)&&!/tr[ée]sor|pay[ée]e?\s+au/i.test(s));}
+function gerMoisLib(d){const m=String(d||"").match(/^(\d{4})-(\d{2})-(\d{2})$/);if(!m)return"";return new Date(Date.UTC(+m[1],+m[2]-1,+m[3],12)).toLocaleDateString("fr-FR",{month:"long",year:"numeric",timeZone:"UTC"});}
+function gerRound2(n){return Math.round((n+Number.EPSILON)*100)/100;}
+function gerLignesCrG(txt){
+ const marqueurs=/(Loyer\s+du\b|Provisions?\s+sur\s+Charges\b|Solde\s+OM\b|R[EÉÈ]CAPITULATIF\b|TOTAUX\s+APPEL[EÉÈ]S\b|TOTAUX\s+R[EÉÈ]GL[EÉÈ]S\b|TOTAL\s+DES\s+R[EÉÈ]GLEMENTS\b|Honoraires\s+de\s+gestion\b|Honoraires\s+H\.?T\b|TVA\s+sur\s+Honoraires\b|Totaux\s+G[EÉÈ]N[EÉÈ]RAUX\b|Solde\s+cr[EÉÈ]diteur\b)/gi;
+ return String(txt||"").replace(/\s+/g," ").trim().replace(marqueurs,"\n$1").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+}
+function gerAnalyseCrG(txt,def){
+ if(!/(?:R[EÉÈ]CAPITULATIF|TOTAL DES R[EÉÈ]GLEMENTS|Solde\s+OM|Provisions?\s+sur\s+Charges)/i.test(txt)||!/Loyer/i.test(txt))return null;
+ const lines=gerLignesCrG(txt),rows=[],attentes=[],alertes=[],used=new Set();
+ const totalLine=lines.find(l=>/TOTAL\s+DES\s+R[EÉÈ]GLEMENTS/i.test(l)),totalAm=totalLine?gerMontantsDans(totalLine):[],totalReg=totalAm.length?totalAm[totalAm.length-1]:0;
+ const paidLine=lines.find(l=>/TOTAUX\s+R[EÉÈ]GL[EÉÈ]S/i.test(l)),paidAm=paidLine?gerMontantsDans(paidLine):[],paidCats=paidAm.length>1?paidAm.slice(0,-1):[];
+ let loyer=null,charge=null;
+ lines.forEach((l,i)=>{if(!loyer&&/^Loyer\s+du\b/i.test(l)&&gerMontantsDans(l).length)loyer={l,i};if(!charge&&/^Provisions?\s+sur\s+Charges/i.test(l)&&gerMontantsDans(l).length)charge={l,i};});
+ lines.forEach((l,i)=>{if(!gerEstTaxeLocataire(l))return;const am=gerMontantsDans(l);if(!am.length)return;used.add(i);const appel=am[0],d=gerDateLigne(l,def),nonPaye=/non\s+pay|impay/i.test(l),taxePaye=paidCats.length>=3&&Math.abs(paidCats[2]-appel)<0.005,paye=!nonPaye&&(taxePaye||(am.length===2&&Math.abs(am[0]-am[1])<0.005));if(paye)rows.push({d,lib:"Taxe OM - règlement locataire",mt:appel,type:"r",rub:"Régularisation de charges",taxeOM:true,dup:false});else attentes.push({type:"TEOM",lib:"Taxe OM",mt:appel,d,statut:"en_attente"});});
+ if(loyer){used.add(loyer.i);if(charge)used.add(charge.i);const la=gerMontantsDans(loyer.l),lm=la[la.length-1],ca=charge?gerMontantsDans(charge.l):[],cm=ca.length?ca[ca.length-1]:0,d=gerDateLigne(loyer.l,def),mt=gerRound2(lm+cm);rows.unshift({d,lib:"Loyer et charges locataire"+(gerMoisLib(d)?" - "+gerMoisLib(d):""),mt,type:"r",rub:"Loyer",detail:"Loyer HC "+eur(lm)+" + charges locataire "+eur(cm),dup:false});}
+ lines.forEach((l,i)=>{if(!/Honoraires\s+H\.?T/i.test(l))return;const am=gerMontantsDans(l);if(!am.length)return;used.add(i);let tva=0;if(lines[i+1]&&/TVA\s+sur\s+Honoraires/i.test(lines[i+1])){const ta=gerMontantsDans(lines[i+1]);if(ta.length){tva=ta[ta.length-1];used.add(i+1);}}let lib="Honoraires de gestion";for(let j=i-1;j>=0;j--){if(lines[j]&&!gerMontantsDans(lines[j]).length){lib=gerLibelleDans(lines[j])||lib;used.add(j);break;}}rows.push({d:gerDateLigne(l,def),lib,mt:gerRound2(am[am.length-1]+tva),type:"d",rub:"221/222 · Frais d'administration et de gestion",dup:false});});
+ lines.forEach((l,i)=>{if(used.has(i))return;const r=gerLigneGenerique(l,def);if(r)rows.push(r);});
+ const totalRows=gerRound2(rows.filter(r=>r.type==="r").reduce((s,r)=>s+r.mt,0));if(totalReg&&Math.abs(totalReg-totalRows)>0.01)alertes.push("Le total des règlements du document ("+eur(totalReg)+") diffère des recettes proposées ("+eur(totalRows)+"). Les lignes doivent être vérifiées avant import.");
+ return{rows,attentes,alertes};
+}
+function gerDupRow(bid,r){const arr=r.type==="r"?(DB.recettes||[]):(DB.depenses||[]);return arr.some(x=>x.bien===bid&&x.date===r.d&&Math.abs((x.montant||0)-r.mt)<0.005&&(r.type==="r"?(x.rub||"Loyer")===r.rub:(x.rubrique||"")===r.rub));}
+function gerAnalyse(bid){const txt=(document.getElementById("gi_txt")||{}).value||"",def=(document.getElementById("gi_def")||{}).value||"";
+ const special=gerAnalyseCrG(txt,def),rows=special?special.rows:[],attentes=special?special.attentes:[],alertes=special?special.alertes:[],seen=new Set();
+ if(!special)txt.split(/\r?\n/).forEach(l=>{const r=gerLigneGenerique(l.trim(),def);if(r)rows.push(r);});
+ rows.forEach(r=>{const key=r.type+"|"+r.d+"|"+r.mt+"|"+r.lib.slice(0,20).toLowerCase(),deja=seen.has(key);seen.add(key);r.dup=deja||gerDupRow(bid,r);});
+ window.__giRows=rows;window.__giAttentes=attentes;window.__giAlertes=alertes;window.__giBid=bid;
  const res=document.getElementById("gi_res");if(!res)return;
- if(!rows.length){res.innerHTML="<div style='font-size:12px;color:#b91c1c;margin-top:8px'>Aucune ligne reconnue — vérifie que les lignes contiennent une date ou un montant.</div>";return;}
- res.innerHTML='<table style="width:100%;font-size:11px;margin-top:8px;border-collapse:collapse"><tr><th></th><th>Date</th><th>Libellé</th><th>Montant</th><th>Type</th><th>Rubrique impôts</th></tr>'
- +rows.map((r,i)=>"<tr"+(r.dup?" style='opacity:.55'":"")+"><td><input type='checkbox' id='gi_ck_"+i+"'"+(r.dup?"":" checked")+(r.dup?" title='Semble déjà importé'":"")+"></td><td>"+esc(r.d)+"</td><td style='max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' title='"+esc(r.lib)+"'>"+esc(r.lib)+"</td><td><b>"+eur(r.mt)+"</b></td><td><select id='gi_ty_"+i+"' onchange=\"window.__giRows["+i+"].type=this.value;document.getElementById('gi_rb_td_"+i+"').innerHTML=gerRubSel("+i+",this.value,'')\"><option value='d'"+(r.type==="d"?" selected":"")+">Dépense</option><option value='r'"+(r.type==="r"?" selected":"")+">Recette</option></select></td><td id='gi_rb_td_"+i+"'>"+gerRubSel(i,r.type,r.rub)+"</td></tr>").join("")+"</table>"
- +"<div style='font-size:10px;color:var(--gris);margin-top:4px'>"+rows.filter(r=>r.dup).length+" ligne(s) ressemblant à un doublon (déjà en base ou déjà dans ce texte) sont décochées.</div>"
- +"<button class='btn g grand' style='margin-top:8px' onclick='gerImportDo()'>📥 Importer les lignes cochées</button>";}
-function gerImportDo(){const rows=window.__giRows||[],bid=window.__giBid;const g=(DB.gerances||[]).find(x=>x.bien===bid)||{};
- let nd=0,nr=0;
- rows.forEach((r,i)=>{const ck=document.getElementById("gi_ck_"+i);if(!ck||!ck.checked)return;
-  const ty=document.getElementById("gi_ty_"+i),rb=document.getElementById("gi_rb_"+i);
-  const t=(ty&&ty.value)?ty.value:r.type,rub=(rb&&rb.value)?rb.value:r.rub;
-  if(t==="r"){DB.recettes.push({bien:bid,montant:r.mt,date:r.d,annee:+r.d.slice(0,4),loc:g.gest||"",rub:rub});nr++;}
-  else{DB.depenses.push({bien:bid,montant:r.mt,date:r.d,fournisseur:g.nom||"Gérance",rubrique:rub,desc:r.lib,annee:+r.d.slice(0,4)});nd++;}});
- save();closeModal();render();toast("Import gérance : "+nd+" dépense(s) + "+nr+" recette(s) ✓");}
+ if(!rows.length&&!attentes.length){res.innerHTML="<div style='font-size:12px;color:#b91c1c;margin-top:8px'>Aucune ligne reconnue. Coller le texte du CRG et vérifier les dates et les montants.</div>";return;}
+ const attHtml=attentes.map((a,i)=>"<div style='background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:9px;margin-top:8px;font-size:12px'><label style='display:flex;gap:7px;align-items:flex-start;color:#9a3412;font-weight:700'><input type='checkbox' id='gi_att_ck_"+i+"' checked style='width:auto;margin-top:3px'> <span>⏳ "+esc(a.lib)+" : "+eur(a.mt)+" - <u>en attente paiement</u><br><span style='font-weight:400'>Appelée le "+gerDateFr(a.d)+". Elle sera rapprochée automatiquement du prochain CRG.</span></span></label></div>").join("");
+ const alertHtml=alertes.map(x=>"<div style='background:#fef2f2;color:#b91c1c;border-radius:10px;padding:9px;margin-top:8px;font-size:12px'>⚠️ "+esc(x)+"</div>").join("");
+ const table=rows.length?'<table style="width:100%;font-size:11px;margin-top:8px;border-collapse:collapse"><tr><th></th><th>Date</th><th>Libellé</th><th>Montant</th><th>Type</th><th>Rubrique impôts</th></tr>'+rows.map((r,i)=>"<tr"+(r.dup?" style='opacity:.55'":"")+"><td><input type='checkbox' id='gi_ck_"+i+"'"+(r.dup?"":" checked")+(r.dup?" title='Semble déjà importé'":"")+"></td><td>"+gerDateFr(r.d)+"</td><td style='max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' title='"+esc(r.lib+(r.detail?" · "+r.detail:""))+"'>"+esc(r.lib)+"</td><td><b>"+eur(r.mt)+"</b></td><td><select id='gi_ty_"+i+"' onchange=\"window.__giRows["+i+"].type=this.value;document.getElementById('gi_rb_td_"+i+"').innerHTML=gerRubSel("+i+",this.value,'')\"><option value='d'"+(r.type==="d"?" selected":"")+">Dépense</option><option value='r'"+(r.type==="r"?" selected":"")+">Recette</option></select></td><td id='gi_rb_td_"+i+"'>"+gerRubSel(i,r.type,r.rub)+"</td></tr>").join("")+"</table>":"";
+ res.innerHTML=alertHtml+attHtml+table+"<div style='font-size:10px;color:var(--gris);margin-top:4px'>"+rows.filter(r=>r.dup).length+" ligne(s) ressemblant à un doublon sont décochées. Les recettes CRG sont enregistrées sans quittance automatique.</div><button class='btn g grand' style='margin-top:8px' onclick='gerImportDo()'>📥 Importer les lignes cochées</button>";
+}
+function gerAttenteId(bid,a){return "crg_"+bid+"_"+a.type+"_"+a.d+"_"+a.mt.toFixed(2);}
+function gerEnregistreAttente(bid,a){DB.crgAttentes=DB.crgAttentes||[];const id=gerAttenteId(bid,a),ex=DB.crgAttentes.find(x=>x.id===id)||DB.crgAttentes.find(x=>x.bien===bid&&x.type===a.type&&x.statut==="en_attente"&&Math.abs((x.montant||0)-a.mt)<0.005);if(ex){if(ex.statut!=="payee"){ex.derniereVu=a.d;ex.statut="en_attente";}return false;}DB.crgAttentes.push({id,bien:bid,type:a.type,lib:a.lib,montant:a.mt,dateAppel:a.d,derniereVu:a.d,statut:"en_attente"});return true;}
+function gerClotureAttente(bid,r){const a=(DB.crgAttentes||[]).find(x=>x.bien===bid&&x.type==="TEOM"&&x.statut==="en_attente"&&Math.abs((x.montant||0)-r.mt)<0.005);if(!a)return false;a.statut="payee";a.datePaiement=r.d;a.montantPaye=r.mt;return true;}
+function gerImportDo(){const rows=window.__giRows||[],attentes=window.__giAttentes||[],bid=window.__giBid,g=(DB.gerances||[]).find(x=>x.bien===bid)||{},b=DB.biens.find(x=>x.id===bid)||{};let nd=0,nr=0,na=0,ncl=0;
+ rows.forEach((r,i)=>{const ck=document.getElementById("gi_ck_"+i);if(!ck||!ck.checked)return;const ty=document.getElementById("gi_ty_"+i),rb=document.getElementById("gi_rb_"+i),t=(ty&&ty.value)?ty.value:r.type,rub=(rb&&rb.value)?rb.value:r.rub;if(t==="r"){DB.recettes.push({bien:bid,montant:r.mt,date:r.d,annee:+r.d.slice(0,4),loc:b.loc||g.gest||"",rub,desc:r.detail||r.lib});nr++;if(r.taxeOM&&gerClotureAttente(bid,r))ncl++;}else{DB.depenses.push({bien:bid,montant:r.mt,date:r.d,fournisseur:g.nom||"Gérance",rubrique:rub,desc:r.lib,annee:+r.d.slice(0,4)});nd++;}});
+ attentes.forEach((a,i)=>{const ck=document.getElementById("gi_att_ck_"+i);if(ck&&ck.checked&&gerEnregistreAttente(bid,a))na++;});
+ save();closeModal();render();toast("Import gérance : "+nd+" dépense(s) + "+nr+" recette(s)"+(na?", "+na+" attente(s) OM":"")+(ncl?", "+ncl+" attente(s) soldée(s)":"")+" ✓");}
+function gerAttentesHtml(bid){const aa=(DB.crgAttentes||[]).filter(x=>x.bien===bid&&x.statut==="en_attente");if(!aa.length)return"";return'<div class="card" style="background:#fff7ed;border:1px solid #fed7aa"><b>⏳ Suite du compte rendu de gérance</b>'+aa.map(a=>'<div class="kv"><span>'+esc(a.lib||"Taxe OM")+'<br><span style="font-size:11px;color:var(--gris)">Appelée le '+gerDateFr(a.dateAppel)+' - rapprochement au prochain CRG</span></span><span style="color:#9a3412;font-weight:700">'+eur(a.montant||0)+'<br><span style="font-size:11px">en attente paiement</span></span></div>').join("")+'</div>';}
 function gerNomOpts(){const ns=[].concat(DB.biens.map(x=>x.syndic&&x.syndic.nom),(DB.gerances||[]).map(x=>x.nom)).filter(Boolean);const uq=[];ns.forEach(n=>{if(uq.indexOf(n)<0)uq.push(n)});return uq.map(n=>"<option value=\""+esc(n)+"\">").join("");}
 function geranceModal(bid){const b=DB.biens.find(x=>x.id===bid);if(!b)return;
  const g=(DB.gerances||[]).find(x=>x.bien===bid)||{};
@@ -2583,9 +2603,10 @@ function doImportMode(fusion){const j=pendingImport;if(!j)return;
   if(!DB.modeles)DB.modeles=[];(j.modeles||[]).forEach(x=>{if(!DB.modeles.some(mo=>mo.id===x.id))DB.modeles.push(x);});
   if(!DB.releves)DB.releves=[];(j.releves||[]).forEach(x=>{if(!DB.releves.some(rl=>rl.bien===x.bien&&rl.compteur===x.compteur&&rl.date===x.date))DB.releves.push(x);});
   if(!DB.actions)DB.actions=[];(j.actions||[]).forEach(x=>{if(!DB.actions.some(ac=>ac.bien===x.bien&&(ac.num===x.num||ac.libelle===x.libelle)))DB.actions.push(x);});if(!DB.demandes)DB.demandes=[];(j.demandes||[]).forEach(x=>{if(!DB.demandes.some(d2=>d2.bien===x.bien&&d2.sujet===x.sujet&&d2.date===x.date))DB.demandes.push(x);});if(!DB.appels)DB.appels=[];if(!DB.syndics)DB.syndics=SYNDICS_SEED.map(x=>({...x,contacts:(x.contacts||[]).map(c=>({...c}))}));(j.syndics||[]).forEach(x=>{if(!DB.syndics.some(y=>y.nom===x.nom))DB.syndics.push(x);});(j.appels||[]).forEach(x=>{if(!DB.appels.some(y=>(y.biens||[]).join("|")===(x.biens||[]).join("|")&&y.titre===x.titre&&String(y.limite||"")===String(x.limite||"")))DB.appels.push(x);});
-  if(!DB.reguls)DB.reguls=[];(j.reguls||[]).forEach(x=>{if(!DB.reguls.some(y=>(x.id&&y.id===x.id)||JSON.stringify(y)===JSON.stringify(x)))DB.reguls.push(x);});
+  if(!DB.reguls)DB.reguls=[];if(!DB.crgAttentes)DB.crgAttentes=[];(j.reguls||[]).forEach(x=>{if(!DB.reguls.some(y=>(x.id&&y.id===x.id)||JSON.stringify(y)===JSON.stringify(x)))DB.reguls.push(x);});
+  (j.crgAttentes||[]).forEach(x=>{if(!DB.crgAttentes.some(y=>y.id===x.id))DB.crgAttentes.push(x);});
   toast("Fusion effectuée ✓ (données ajoutées sans doublons)");
- }else{DB=j;if(!DB.edls)DB.edls=[];if(!DB.locataires)DB.locataires=[];if(!DB.modeles)DB.modeles=[];if(!DB.releves)DB.releves=[];if(!DB.actions)DB.actions=[];if(!DB.demandes)DB.demandes=[];if(!DB.appels)DB.appels=[];if(!DB.reguls)DB.reguls=[];if(!DB.syndics)DB.syndics=SYNDICS_SEED.map(x=>({...x,contacts:(x.contacts||[]).map(c=>({...c}))}));toast("Base remplacée ✓ (exemple fictif supprimé)");}
+ }else{DB=j;if(!DB.edls)DB.edls=[];if(!DB.locataires)DB.locataires=[];if(!DB.modeles)DB.modeles=[];if(!DB.releves)DB.releves=[];if(!DB.actions)DB.actions=[];if(!DB.demandes)DB.demandes=[];if(!DB.appels)DB.appels=[];if(!DB.reguls)DB.reguls=[];if(!DB.crgAttentes)DB.crgAttentes=[];if(!DB.syndics)DB.syndics=SYNDICS_SEED.map(x=>({...x,contacts:(x.contacts||[]).map(c=>({...c}))}));toast("Base remplacée ✓ (exemple fictif supprimé)");}
  pendingImport=null;save();closeModal();view="accueil";render();}
 
 function demoData(){
@@ -2604,7 +2625,7 @@ function demoData(){
    {id:"dl2",nom:"DUPUIS Hugo",bienId:"d2",statut:"en place",tel:"06 98 76 54 32",mail:"hugo.dupuis@example.fr",naissance:"1988-11-02",entree:"2025-06-15",garant:"—",assur:"2026-12-25",notes:"Locataire fictif de démonstration."}],
   depenses:dep,recettes:recettes,quittances:quittances,
   travaux:[{titre:"Remplacement chauffe-eau",bien:"d1",etat:"realise",date:"2026-07-02"},{titre:"Peinture cage escalier",bien:"d3",etat:"planifie",date:"2026-12-20"},{titre:"Remise aux normes électricité (diagnostic périmé)",bien:"d1",etat:"planifie",date:"2027-01-15"}],
-  releves:[{bien:"d1",compteur:"Eau froide",date:"2026-06-30",indice:1234},{bien:"d1",compteur:"Eau froide",date:"2026-12-01",indice:1281},{bien:"d2",compteur:"Électricité",date:"2026-06-30",indice:4502},{bien:"d2",compteur:"Électricité",date:"2026-12-01",indice:4712}],edls:[],notes:[],locations:[],modeles:[]};}
+  releves:[{bien:"d1",compteur:"Eau froide",date:"2026-06-30",indice:1234},{bien:"d1",compteur:"Eau froide",date:"2026-12-01",indice:1281},{bien:"d2",compteur:"Électricité",date:"2026-06-30",indice:4502},{bien:"d2",compteur:"Électricité",date:"2026-12-01",indice:4712}],edls:[],notes:[],locations:[],modeles:[],crgAttentes:[]};}
 function loadDemo(){if(!confirm("Charger la base de démonstration fictive ?\n\n⚠️ La base actuelle sera REMPLACÉE. Exportez-la avant si nécessaire (Réglages → Export JSON)."))return;
  DB=demoData();save();user=null;pin="";view="accueil";render();toast("Base de démonstration chargée — code PIN : 1234");}
 function pinScreen(){
