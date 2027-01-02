@@ -74,7 +74,7 @@ th{background:#f1f5f9;text-align:left;padding:8px 10px;font-size:11px;color:var(
 <div id="toast"></div>
 <script>
 /* ---- Gestion locative ---- */
-const VERSION="0.24.4";
+const VERSION="0.24.5";
 let edlFull=null;
 
 const CLE="immo_gestion_locative";
@@ -2399,7 +2399,7 @@ function pdfBuilder(){const pages=[];let ops=[],y=792;
  function text(s,opts){opts=opts||{};const size=opts.size||10,bold=!!opts.bold,leading=opts.leading||size*1.35,max=opts.maxWidth||495;
   y-=opts.before||0;pdfWrap(s,max,size,bold).forEach(line=>{if(y<54)newPage();y-=leading;let x=opts.x==null?50:opts.x;
    if(opts.align==="center")x=Math.max(50,(595-pdfWidth(line,size,bold))/2);
-   if(opts.align==="right")x=Math.max(50,545-pdfWidth(line,size,bold));
+   if(opts.align==="right")x=Math.max(50,(opts.rightX==null?545:opts.rightX)-pdfWidth(line,size,bold));
    ops.push("BT /"+(bold?"F2":"F1")+" "+size+" Tf 1 0 0 1 "+x.toFixed(2)+" "+y.toFixed(2)+" Tm ("+pdfLiteral(line)+") Tj ET");
   });y-=opts.after||0;
  }
@@ -2411,15 +2411,15 @@ function pdfBuilder(){const pages=[];let ops=[],y=792;
  function gap(n){y-=n;if(y<54)newPage();}
  function done(){if(ops.length||!pages.length)pages.push(ops.join("\n"));return pdfAssemble(pages);}
  return{text,row,rule,gap,done};}
-const PDF_DEST_X=8*72/2.54;
+const PDF_DEST_X=10*72/2.54,PDF_DEST_RIGHT=560;
 function quittancePdfBytes(q,b){const ba=bailleurCfg(),baNom=ba.nom||DB.proprio||"le bailleur",lo=(DB.locataires||[]).filter(x=>x.bienId===q.bien&&String(x.statut||"").includes("en place"))[0]||{};
- const adresse=b.adresse||b.nom||"",det=(b.loyer?eur(b.loyer)+" de loyer principal":"")+(b.charges?" + "+eur(b.charges)+" de charges":""),p=pdfBuilder(),destMax=545-PDF_DEST_X;
+ const adresse=b.adresse||b.nom||"",det=(b.loyer?eur(b.loyer)+" de loyer principal":"")+(b.charges?" + "+eur(b.charges)+" de charges":""),p=pdfBuilder(),destMax=PDF_DEST_RIGHT-PDF_DEST_X;
  p.text(baNom,{size:12,bold:true,after:2});
  const coord=[ba.adresse,ba.tel?"Tél : "+ba.tel:"",ba.mail].filter(Boolean).join("\n");if(coord)p.text(coord,{size:9,after:8});else p.gap(4);
  p.text("À l’attention de",{size:9,x:PDF_DEST_X,maxWidth:destMax,after:1});
  p.text(q.loc||lo.nom||"-",{size:10,bold:true,x:PDF_DEST_X,maxWidth:destMax});
  p.text(adresse,{size:9,x:PDF_DEST_X,maxWidth:destMax,after:3});if(lo.tel)p.text("Tél : "+lo.tel,{size:9,x:PDF_DEST_X,maxWidth:destMax,after:3});else p.gap(3);
- p.text("Fait à Toulon, le "+new Date().toLocaleDateString("fr-FR"),{size:9,align:"right",after:10});
+ p.text("Fait à Toulon, le "+new Date().toLocaleDateString("fr-FR"),{size:9,align:"right",rightX:PDF_DEST_RIGHT,after:10});
  p.text("QUITTANCE DE LOYER",{size:15,bold:true,align:"center",after:2});
  p.text(q.mois,{size:11,bold:true,align:"center",after:12});
  p.text("Je soussigné(e) "+baNom+", propriétaire du logement situé "+adresse+" ("+(b.nom||"")+"),",{after:4});
